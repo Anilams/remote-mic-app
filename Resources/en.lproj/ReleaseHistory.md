@@ -1,5 +1,12 @@
 # Version History
 
+## 1.6.10 (Development)
+
+- Added arbitrary apps, system/media actions, and frontmost-app profiles while preserving app-local playback and track controls for NetEase Music.
+- Prevented multiple Remote Mic instances from competing for the same remote, which caused repeated voice-service initialization and duplicate actions.
+- Made the physical voice button trigger software Fn immediately and generate a fresh Fn Up/Down edge after a quick release and repress, preventing Doubao global-shortcut conflict errors.
+- Shows “Remote Mic (Development)” on About so this build is easy to distinguish from stable builds.
+
 ## 1.6.9 (Pre-release)
 
 - Requires an explicit **Connect Mac** click after scanning before a remote session is opened; microphone access still starts only while push-to-talk is held.

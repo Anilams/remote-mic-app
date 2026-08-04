@@ -1028,7 +1028,7 @@ struct SettingsView: View {
                                     .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
 
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text("app.name")
+                                    Text("app.about_name")
                                         .font(.system(size: 28, weight: .semibold))
                                     Text("about.page.hero_description")
                                         .font(.subheadline)

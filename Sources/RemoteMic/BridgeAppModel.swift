@@ -37,6 +37,8 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
     private var voiceSessionStartedAt: Date?
     private var bluetoothVoiceActive = false
     private var remoteVoiceButtonPressed = false
+    private var remoteVoiceButtonWasReleased = false
+    private var voiceFunctionKeyRetriggerWorkItem: DispatchWorkItem?
     private var activeMobileVoiceSource: MobileVoiceSource?
     private var phoneApprovalAlert: NSAlert?
     private var webApprovalAlert: NSAlert?
@@ -197,6 +199,9 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         bluetoothVoiceActive = false
         bluetoothVoiceReleasePending = false
         remoteVoiceButtonPressed = false
+        remoteVoiceButtonWasReleased = false
+        voiceFunctionKeyRetriggerWorkItem?.cancel()
+        voiceFunctionKeyRetriggerWorkItem = nil
         activeMobileVoiceSource = nil
         releaseVoiceFunctionKey(reason: "app_stop")
         hidMonitor.stop()
@@ -841,13 +846,47 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
             guard !remoteVoiceButtonPressed else { return }
             remoteVoiceButtonPressed = true
             AppLogger.shared.write("VOICE HID DOWN immediate_fn=true")
-            _ = updateVoiceFunctionKeyState(reason: "hid_voice_down")
+            if VoiceFunctionKeyPolicy.shouldRetrigger(
+                functionKeyHeld: voiceFunctionKeyLatch.isHeld,
+                remoteButtonWasReleased: remoteVoiceButtonWasReleased
+            ) {
+                retriggerVoiceFunctionKey(reason: "hid_voice_repress")
+            } else {
+                remoteVoiceButtonWasReleased = false
+                _ = updateVoiceFunctionKeyState(reason: "hid_voice_down")
+            }
         case .up:
             guard remoteVoiceButtonPressed else { return }
             remoteVoiceButtonPressed = false
+            remoteVoiceButtonWasReleased = voiceFunctionKeyLatch.isHeld
             AppLogger.shared.write("VOICE HID UP stream_active=\(bluetoothVoiceActive)")
             _ = updateVoiceFunctionKeyState(reason: "hid_voice_up")
         }
+    }
+
+    private func retriggerVoiceFunctionKey(reason: String) {
+        voiceFunctionKeyRetriggerWorkItem?.cancel()
+        voiceFunctionKeyRetriggerWorkItem = nil
+        remoteVoiceButtonWasReleased = false
+
+        guard let transition = voiceFunctionKeyLatch.transition(streaming: false) else {
+            _ = updateVoiceFunctionKeyState(reason: reason)
+            return
+        }
+        guard KeyboardInjector.setFunctionKeyPressed(false) else {
+            voiceFunctionKeyLatch.rollback(transition)
+            AppLogger.shared.write("VOICE FN SOFTWARE UP failed reason=\(reason)")
+            return
+        }
+        AppLogger.shared.write("VOICE FN SOFTWARE UP reason=\(reason)")
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.voiceFunctionKeyRetriggerWorkItem = nil
+            _ = self.updateVoiceFunctionKeyState(reason: "\(reason)_down")
+        }
+        voiceFunctionKeyRetriggerWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(35), execute: workItem)
     }
 
     @discardableResult
@@ -858,6 +897,9 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
             bluetoothDrainPending: bluetoothVoiceReleasePending,
             mobileStreaming: activeMobileVoiceSource != nil
         )
+        if shouldHold, voiceFunctionKeyRetriggerWorkItem != nil {
+            return true
+        }
         guard let transition = voiceFunctionKeyLatch.transition(streaming: shouldHold) else {
             return true
         }
@@ -875,6 +917,7 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
             isVoiceTriggerEnabled = false
             voiceShortcutStatus = LocalizedMessage("voice_button.status.fn_pressed")
         } else {
+            remoteVoiceButtonWasReleased = false
             let ready = hidMonitor.isVoiceKeyMonitoringReady &&
                 KeyboardInjector.isAccessibilityTrusted
             isVoiceTriggerEnabled = ready

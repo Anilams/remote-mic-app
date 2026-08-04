@@ -96,6 +96,7 @@
 "trigger.double_click" = "双击";
 "trigger.long_press" = "长按";
 "app.name" = "无线麦";
+"app.about_name" = "无线麦（开发）";
 "application.wechat" = "微信";
 "application.wecom" = "企业微信";
 "application.netease_music" = "网易云音乐";

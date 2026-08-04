@@ -107,7 +107,7 @@ Direction, Back, and volume buttons can hold-repeat. Normal physical button acti
 
 The RC003 voice button appears as keyboard F5 on usage page 0x07, usage 0x3E. The app does not write macOS `UserKeyMapping`, so it neither overwrites nor can be overwritten by Capslox, Karabiner-Elements, or other key-remapping software.
 
-After a raw HID report from this remote, compatibility mode first suppresses the matching system F5 Down/Up in a short window and then immediately posts software Fn Down through KeyboardInjector without waiting for the ATVV audio handshake. The Mac keyboard's own F5 remains unaffected. Once the ATVV stream starts, it owns the hold state. Release drains queued audio for up to 0.75 seconds before posting Fn Up. VoiceFunctionKeyLatch makes HID and Bluetooth callbacks idempotent, while Bluetooth disconnect and app termination force a final release.
+After a raw HID report from this remote, compatibility mode first suppresses the matching system F5 Down/Up in a short window and then immediately posts software Fn Down through KeyboardInjector without waiting for the ATVV audio handshake. The Mac keyboard's own F5 remains unaffected. Once the ATVV stream starts, it owns the hold state. Release drains queued audio for up to 0.75 seconds before posting Fn Up. A quick repress during that drain inserts a 35-millisecond Fn Up/Down boundary so Doubao recognizes a new global-voice shortcut. VoiceFunctionKeyLatch makes HID and Bluetooth callbacks idempotent, while Bluetooth disconnect and app termination force a final release.
 
 At launch, the app checks for a running process with the same bundle identifier and then acquires a nonblocking per-user file lock. The running-process check catches older builds that predate the lock, while the lock closes the simultaneous-launch race between new builds. A duplicate activates the existing instance and exits before starting Bluetooth, HID, or audio.
 
@@ -138,7 +138,7 @@ Development verification:
     ./scripts/build-app.sh
     ./scripts/verify-app.sh
 
-scripts/test.sh runs 37 protocol and policy self-tests and compiles the full app. The current Swift Testing suite contains 97 tests covering ATVV, Bluetooth lifecycle, single-instance protection, audio-device policy, global/per-app mappings, arbitrary-app and app-local/system media actions, configuration migration, permissions, language-selection persistence and immediate locale updates, Fn mapping, and test tone behavior.
+scripts/test.sh runs 38 protocol and policy self-tests and compiles the full app. The current Swift Testing suite contains 98 tests covering ATVV, Bluetooth lifecycle, single-instance protection, audio-device policy, global/per-app mappings, arbitrary-app and app-local/system media actions, configuration migration, permissions, language-selection persistence and immediate locale updates, Fn mapping, quick-repress boundaries, and test tone behavior.
 
 Build and launch:
 

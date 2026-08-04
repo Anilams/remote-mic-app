@@ -47,6 +47,21 @@ struct VoiceFunctionKeyLatchTests {
         #expect(!latch.isHeld)
     }
 
+    @Test func retriggersOnlyAfterARealButtonReleaseWhileFnIsHeld() {
+        #expect(VoiceFunctionKeyPolicy.shouldRetrigger(
+            functionKeyHeld: true,
+            remoteButtonWasReleased: true
+        ))
+        #expect(!VoiceFunctionKeyPolicy.shouldRetrigger(
+            functionKeyHeld: true,
+            remoteButtonWasReleased: false
+        ))
+        #expect(!VoiceFunctionKeyPolicy.shouldRetrigger(
+            functionKeyHeld: false,
+            remoteButtonWasReleased: true
+        ))
+    }
+
     @Test func rollsBackFailedTransitions() {
         var latch = VoiceFunctionKeyLatch()
 

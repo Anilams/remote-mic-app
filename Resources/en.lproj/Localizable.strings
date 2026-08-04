@@ -96,6 +96,7 @@
 "trigger.double_click" = "Double-click";
 "trigger.long_press" = "Long-press";
 "app.name" = "Remote Mic";
+"app.about_name" = "Remote Mic (Development)";
 "application.wechat" = "WeChat";
 "application.wecom" = "WeCom";
 "application.netease_music" = "NetEase Cloud Music";

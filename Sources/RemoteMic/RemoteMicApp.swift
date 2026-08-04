@@ -481,7 +481,7 @@ private final class RemoteMicAppDelegate: NSObject, NSApplicationDelegate, NSMen
             forInfoDictionaryKey: "CFBundleShortVersionString"
         ) as? String ?? localization.text("common.value.unknown")
         let alert = NSAlert()
-        alert.messageText = localization.text("app.name")
+        alert.messageText = localization.text("app.about_name")
         alert.informativeText = String(
             format: localization.text("about.alert.description_with_version"),
             locale: localization.locale,

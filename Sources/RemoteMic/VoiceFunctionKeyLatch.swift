@@ -14,6 +14,13 @@ enum VoiceFunctionKeyPolicy {
     ) -> Bool {
         remoteButtonPressed || bluetoothStreaming || bluetoothDrainPending || mobileStreaming
     }
+
+    static func shouldRetrigger(
+        functionKeyHeld: Bool,
+        remoteButtonWasReleased: Bool
+    ) -> Bool {
+        functionKeyHeld && remoteButtonWasReleased
+    }
 }
 
 struct VoiceFunctionKeyLatch {

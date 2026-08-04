@@ -318,6 +318,21 @@ check(
         !voiceFunctionKeyLatch.isHeld,
     "voice Fn latch emits one press and one release"
 )
+check(
+    VoiceFunctionKeyPolicy.shouldRetrigger(
+        functionKeyHeld: true,
+        remoteButtonWasReleased: true
+    ) &&
+        !VoiceFunctionKeyPolicy.shouldRetrigger(
+            functionKeyHeld: true,
+            remoteButtonWasReleased: false
+        ) &&
+        !VoiceFunctionKeyPolicy.shouldRetrigger(
+            functionKeyHeld: false,
+            remoteButtonWasReleased: true
+        ),
+    "voice Fn creates a fresh edge when the remote is quickly pressed again"
+)
 
 let failedVoicePress = voiceFunctionKeyLatch.transition(streaming: true)
 if let failedVoicePress {

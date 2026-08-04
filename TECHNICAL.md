@@ -108,7 +108,7 @@ ATVV 通道为：
 
 RC003 的语音键以键盘 F5（usage page `0x07`、usage `0x3E`）出现。应用不写入 macOS `UserKeyMapping`，因此不会覆盖 Capslox、Karabiner-Elements 或其他改键软件的配置，也不会被它们覆盖。
 
-收到该遥控器的原始 HID 报告后，兼容模式先在短时窗口内抑制相应的系统 F5 Down/Up，再立即通过 `KeyboardInjector` 发送软件 Fn Down，不等待 ATVV 音频流握手；Mac 键盘自己的 F5 不受影响。ATVV 音频流开始后会接管 Fn 保持状态，松开后先排空已排队音频（最多 0.75 秒）再发送 Fn Up。`VoiceFunctionKeyLatch` 保证 HID 与蓝牙重复回调不会产生重复事件；蓝牙断线和应用退出会立即执行兜底释放。
+收到该遥控器的原始 HID 报告后，兼容模式先在短时窗口内抑制相应的系统 F5 Down/Up，再立即通过 `KeyboardInjector` 发送软件 Fn Down，不等待 ATVV 音频流握手；Mac 键盘自己的 F5 不受影响。ATVV 音频流开始后会接管 Fn 保持状态，松开后先排空已排队音频（最多 0.75 秒）再发送 Fn Up。如果用户在尾音排空期间快速重新按下，应用会插入 35 毫秒的 Fn Up/Down 边界，让豆包把它识别为新的全局语音快捷键。`VoiceFunctionKeyLatch` 保证 HID 与蓝牙重复回调不会产生重复事件；蓝牙断线和应用退出会立即执行兜底释放。
 
 应用启动时先检查相同 Bundle Identifier 的运行进程，再获取同一用户专属的非阻塞文件锁。旧版本实例仍可被运行进程检查识别；两个新版本同时启动时由文件锁消除竞态。重复实例只激活现有实例并自行退出，不会启动蓝牙、HID 或音频子系统。
 
@@ -141,7 +141,7 @@ xcrun swift test
 ./scripts/verify-app.sh
 ```
 
-`scripts/test.sh` 运行 37 项协议/策略自检并编译完整应用。当前 Swift Testing 测试为 97 项，覆盖 ATVV、蓝牙生命周期、单实例保护、音频设备策略、全局/App 按键映射、任意应用与应用内/系统媒体动作、配置迁移、权限、语言选择持久化与即时 Locale 更新、Fn 映射和测试音。
+`scripts/test.sh` 运行 38 项协议/策略自检并编译完整应用。当前 Swift Testing 测试为 98 项，覆盖 ATVV、蓝牙生命周期、单实例保护、音频设备策略、全局/App 按键映射、任意应用与应用内/系统媒体动作、配置迁移、权限、语言选择持久化与即时 Locale 更新、Fn 映射、快速重按边界和测试音。
 
 构建并启动应用：
 
