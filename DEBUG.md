@@ -176,7 +176,7 @@ The cmux fallback mistakes the terminal element's local surface-focus state for 
 - 两个确定入口均通过普通 `Button` action 调用 `perform(.confirm)`；SwiftUI 的 Button action 在成功抬起后执行，所以现有确定键震动发生在松手时。
 - iOS 录音成功后会持续发送 `voiceStart`、16 kHz 单声道 PCM 和 `voiceStop`；Mac 端已将收到的 PCM 接到现有虚拟音频输出。
 - Mac 的手机语音开始路径会调用 `updateVoiceFunctionKeyState(streaming: true)`，但该方法只更新 `VoiceFunctionKeyLatch`、状态文案和日志，没有向系统投递 Fn/Globe 按下事件。
-- 实体遥控器可用是因为 RC003 自身会产生 F5 硬件事件，并由 `RemoteVoiceFunctionMapper` 映射为 Fn/Globe；手机不存在这条硬件事件来源。
+- 当时实体遥控器依赖 RC003 的 F5 硬件事件和 `RemoteVoiceFunctionMapper`；当前实现已统一迁移为软件 Fn，不再写入 `UserKeyMapping`。
 - 工作区原始状态干净，本次调查前没有未提交修改。
 
 ## Hypotheses
@@ -229,7 +229,7 @@ The cmux fallback mistakes the terminal element's local surface-focus state for 
 
 ## Fix
 
-- 已实施：Mac 手机语音开始/停止时真正投递一次 Fn 按下/释放，并在失败时回滚锁存状态；实体遥控器继续使用自身硬件映射，不产生重复的软件事件。
+- 已实施：Mac 手机语音开始/停止时真正投递一次 Fn 按下/释放，并在失败时回滚锁存状态；后续实体遥控器也已迁移到同一软件 Fn 路径，并定向抑制其原始 F5。
 - 已实施：iOS 麦克风键使用明确的按下/抬起状态回调；两个确定入口在按下时震动、抬起时发送命令。
 - 不修改任何布局、网络协议、配对逻辑或音频编码格式。
 - 验证：85 项 Swift Testing、36 项 Self Test、macOS Release 构建和 iOS 模拟器构建均通过；模拟器独立 touch down/up 验证麦克风按钮值按“正在准备 → 未录音”变化，且无障碍树只有一个麦克风按钮。

@@ -200,17 +200,14 @@ check(
 )
 check(
     !HIDPermissionGate.canMonitor(
-        mappingEnabled: true,
         inputMonitoringGranted: false,
         accessibilityGranted: true
     ) &&
         !HIDPermissionGate.canMonitor(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: false
         ) &&
         HIDPermissionGate.canMonitor(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: true
         ),
@@ -219,29 +216,51 @@ check(
 
 check(
     HIDPermissionGate.nextPermissionRequest(
-        mappingEnabled: false,
         inputMonitoringGranted: false,
         accessibilityGranted: false
-    ) == .none &&
+    ) == .inputMonitoring &&
         HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: true,
-            inputMonitoringGranted: false,
-            accessibilityGranted: false
-        ) == .inputMonitoring &&
-        HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: false
         ) == .accessibility &&
         HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: true
         ) == .none,
-    "HID permission requests are sequential and opt-in"
+    "HID permission requests protect the core voice key"
+)
+
+check(
+    RemoteVoiceKey.hidUsage == 0x3E &&
+        RemoteVoiceKey.suppressionEvent(forHIDUsage: 0x3E) == .keyboard(keyCode: 96) &&
+        RemoteVoiceKey.suppressionEvent(forHIDUsage: RemoteButton.up.hidUsage) == nil,
+    "remote voice usage maps only to native F5 suppression"
 )
 
 var voiceFunctionKeyLatch = VoiceFunctionKeyLatch()
+check(
+    VoiceFunctionKeyPolicy.shouldHold(
+        bluetoothStreaming: true,
+        bluetoothDrainPending: false,
+        mobileStreaming: false
+    ) &&
+        VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: false,
+            bluetoothDrainPending: true,
+            mobileStreaming: false
+        ) &&
+        VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: false,
+            bluetoothDrainPending: false,
+            mobileStreaming: true
+        ) &&
+        !VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: false,
+            bluetoothDrainPending: false,
+            mobileStreaming: false
+        ),
+    "voice Fn remains held until all sources and drains stop"
+)
 let firstVoicePress = voiceFunctionKeyLatch.transition(streaming: true)
 let duplicateVoicePress = voiceFunctionKeyLatch.transition(streaming: true)
 let firstVoiceRelease = voiceFunctionKeyLatch.transition(streaming: false)
@@ -272,46 +291,6 @@ check(
     "voice Fn latch rolls back failed injection"
 )
 _ = voiceFunctionKeyLatch.transition(streaming: false)
-
-let unrelatedMapping = HIDUsageMapping(source: 0x0000_0007_0000_0004, destination: 0x0000_0007_0000_0005)
-let staleVoiceMapping = HIDUsageMapping(
-    source: RemoteVoiceFunctionMappingPolicy.remoteVoiceKey.source,
-    destination: 0x0000_0007_0000_00E1
-)
-let hardwareVoiceMappings = RemoteVoiceFunctionMappingPolicy.applying(
-    to: [unrelatedMapping, staleVoiceMapping]
-)
-check(
-    hardwareVoiceMappings == [
-        unrelatedMapping,
-        RemoteVoiceFunctionMappingPolicy.remoteVoiceKey,
-    ],
-    "RC003 hardware voice mapping replaces only F5 and preserves unrelated mappings"
-)
-check(
-    RemoteVoiceFunctionMappingPolicy.applying(to: hardwareVoiceMappings) == hardwareVoiceMappings,
-    "RC003 hardware voice mapping is idempotent"
-)
-let changedUnrelatedMapping = HIDUsageMapping(
-    source: unrelatedMapping.source,
-    destination: 0x0000_0007_0000_0006
-)
-check(
-    RemoteVoiceFunctionMappingPolicy.restoring(
-        originalVoiceMapping: staleVoiceMapping,
-        in: [changedUnrelatedMapping, RemoteVoiceFunctionMappingPolicy.remoteVoiceKey]
-    ) == [changedUnrelatedMapping, staleVoiceMapping] &&
-        RemoteVoiceFunctionMappingPolicy.restoring(
-            originalVoiceMapping: nil,
-            in: [changedUnrelatedMapping, RemoteVoiceFunctionMappingPolicy.remoteVoiceKey]
-        ) == [changedUnrelatedMapping],
-    "RC003 hardware voice mapping restore preserves unrelated runtime changes"
-)
-check(
-    HIDUsageMapping(property: RemoteVoiceFunctionMappingPolicy.remoteVoiceKey.property) ==
-        RemoteVoiceFunctionMappingPolicy.remoteVoiceKey,
-    "RC003 hardware voice mapping property round-trips"
-)
 
 check(
     TestToneGenerator.samples(sampleRate: 16_000).count == 16_000 &&

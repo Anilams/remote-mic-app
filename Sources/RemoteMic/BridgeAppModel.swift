@@ -30,9 +30,10 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
     private let audioOutput = VirtualAudioOutput()
     private let phoneRemoteServer = PhoneRemoteServer()
     private let webRemoteClient = WebRemoteRelayClient()
-    private let voiceFunctionMapper = RemoteVoiceFunctionMapper()
     private var testToneGeneration = 0
-    private var phoneVoiceFunctionKeyLatch = VoiceFunctionKeyLatch()
+    private var voiceFunctionKeyLatch = VoiceFunctionKeyLatch()
+    private var bluetoothVoiceGeneration: UInt64 = 0
+    private var bluetoothVoiceReleasePending = false
     private var voiceSessionStartedAt: Date?
     private var bluetoothVoiceActive = false
     private var activeMobileVoiceSource: MobileVoiceSource?
@@ -44,6 +45,7 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         let monitor = HIDRemoteMonitor(settings: settings)
         monitor.onStatus = { [weak self] value in
             self?.hidStatus = value
+            self?.refreshVoiceFunctionKeyReadiness()
         }
         monitor.onActiveButtons = { [weak self] buttons in
             self?.activeRemoteButtons = buttons
@@ -154,7 +156,6 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         started = true
         startAudioSubsystem()
         applyHIDSettings()
-        applyVoiceFunctionMapping()
         terminationObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
@@ -188,9 +189,11 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         webRemoteClient.stop()
         isPhoneRemoteConnectionEnabled = false
         webRemoteState = .disabled
+        bluetoothVoiceGeneration &+= 1
         bluetoothVoiceActive = false
+        bluetoothVoiceReleasePending = false
         activeMobileVoiceSource = nil
-        updatePhoneVoiceFunctionKeyState(streaming: false)
+        releaseVoiceFunctionKey(reason: "app_stop")
         hidMonitor.stop()
         isAudioOutputReady = false
         if shouldStopAudioOnPreparationQueue {
@@ -200,7 +203,6 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         } else {
             audioOutput.stop()
         }
-        voiceFunctionMapper.restore()
         if let terminationObserver {
             NotificationCenter.default.removeObserver(terminationObserver)
             self.terminationObserver = nil
@@ -557,11 +559,11 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         requestNextHIDPermissionIfNeeded()
         hidMonitor.start()
         hidStatus = hidMonitor.status
+        refreshVoiceFunctionKeyReadiness()
     }
 
     private func requestNextHIDPermissionIfNeeded() {
         let request = HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: settings.customMappingEnabled,
             inputMonitoringGranted: HIDRemoteMonitor.isInputMonitoringGranted,
             accessibilityGranted: KeyboardInjector.isAccessibilityTrusted
         )
@@ -617,18 +619,39 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
             return false
         }()
         if case .ready = state {
-            applyVoiceFunctionMapping()
+            refreshVoiceFunctionKeyReadiness()
+        } else if bluetoothVoiceActive || bluetoothVoiceReleasePending {
+            stopBluetoothVoiceImmediately(reason: "bluetooth_not_ready")
         }
     }
 
     func bluetoothBridgeDidStartVoice(_ bridge: XiaomiBluetoothBridge) {
+        bluetoothVoiceGeneration &+= 1
+        audioOutput.cancelPendingSessionDrain()
+        if activeMobileVoiceSource != nil {
+            activeMobileVoiceSource = nil
+            AppLogger.shared.write("VOICE SOURCE mobile_preempted_by_bluetooth")
+        }
         bluetoothVoiceActive = true
+        bluetoothVoiceReleasePending = false
+        _ = updateVoiceFunctionKeyState(reason: "bluetooth_start")
         beginVoiceSessionIfNeeded()
     }
 
     func bluetoothBridgeDidStopVoice(_ bridge: XiaomiBluetoothBridge) {
+        guard bluetoothVoiceActive else { return }
         bluetoothVoiceActive = false
-        endVoiceSessionIfNeeded()
+        bluetoothVoiceReleasePending = true
+        let generation = bluetoothVoiceGeneration
+        audioOutput.endSessionAfterDraining { [weak self] in
+            guard let self,
+                  self.bluetoothVoiceGeneration == generation,
+                  !self.bluetoothVoiceActive
+            else { return }
+            self.bluetoothVoiceReleasePending = false
+            _ = self.updateVoiceFunctionKeyState(reason: "bluetooth_drained")
+            self.endVoiceSessionIfNeeded()
+        }
     }
 
     func bluetoothBridge(_ bridge: XiaomiBluetoothBridge, didDecode samples: [Int16]) {
@@ -737,10 +760,15 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
 
     private func startPhoneVoice(source: MobileVoiceSource) -> Bool {
         guard activeMobileVoiceSource == nil,
-              isAudioOutputReady,
-              updatePhoneVoiceFunctionKeyState(streaming: true)
+              !bluetoothVoiceActive,
+              !bluetoothVoiceReleasePending,
+              isAudioOutputReady
         else { return false }
         activeMobileVoiceSource = source
+        guard updateVoiceFunctionKeyState(reason: "mobile_start") else {
+            activeMobileVoiceSource = nil
+            return false
+        }
         beginVoiceSessionIfNeeded()
         return true
     }
@@ -750,7 +778,7 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         audioOutput.endSessionAfterDraining { [weak self] in
             guard let self, self.activeMobileVoiceSource == source else { return }
             self.activeMobileVoiceSource = nil
-            self.updatePhoneVoiceFunctionKeyState(streaming: false)
+            _ = self.updateVoiceFunctionKeyState(reason: "mobile_drained")
             self.endVoiceSessionIfNeeded()
         }
     }
@@ -781,35 +809,64 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         audioOutput.endSession()
     }
 
-    private func applyVoiceFunctionMapping() {
-        let applied = voiceFunctionMapper.apply()
-        guard !isStreaming else { return }
-        isVoiceTriggerEnabled = applied
-        voiceShortcutStatus = LocalizedMessage(
-            applied ? "voice_button.status.fn_enabled" : "voice_button.status.waiting"
-        )
+    private func stopBluetoothVoiceImmediately(reason: String) {
+        bluetoothVoiceGeneration &+= 1
+        bluetoothVoiceActive = false
+        bluetoothVoiceReleasePending = false
+        audioOutput.endSession()
+        _ = updateVoiceFunctionKeyState(reason: reason)
+        endVoiceSessionIfNeeded()
     }
 
     @discardableResult
-    private func updatePhoneVoiceFunctionKeyState(streaming: Bool) -> Bool {
-        guard let transition = phoneVoiceFunctionKeyLatch.transition(streaming: streaming) else {
+    private func updateVoiceFunctionKeyState(reason: String) -> Bool {
+        let shouldHold = VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: bluetoothVoiceActive,
+            bluetoothDrainPending: bluetoothVoiceReleasePending,
+            mobileStreaming: activeMobileVoiceSource != nil
+        )
+        guard let transition = voiceFunctionKeyLatch.transition(streaming: shouldHold) else {
             return true
         }
-        let shouldHold = transition == .press
-        guard KeyboardInjector.setFunctionKeyPressed(shouldHold) else {
-            phoneVoiceFunctionKeyLatch.rollback(transition)
+        let isPressed = transition == .press
+        guard KeyboardInjector.setFunctionKeyPressed(isPressed) else {
+            voiceFunctionKeyLatch.rollback(transition)
+            isVoiceTriggerEnabled = false
+            voiceShortcutStatus = LocalizedMessage("voice_button.status.waiting")
             AppLogger.shared.write(
-                "PHONE VOICE FN \(shouldHold ? "DOWN" : "UP") failed"
+                "VOICE FN SOFTWARE \(isPressed ? "DOWN" : "UP") failed reason=\(reason)"
             )
             return false
         }
-        isVoiceTriggerEnabled = !shouldHold
-        voiceShortcutStatus = LocalizedMessage(
-            shouldHold ? "voice_button.status.fn_pressed" : "voice_button.status.fn_released"
-        )
+        if isPressed {
+            isVoiceTriggerEnabled = false
+            voiceShortcutStatus = LocalizedMessage("voice_button.status.fn_pressed")
+        } else {
+            let ready = hidMonitor.isVoiceKeyMonitoringReady &&
+                KeyboardInjector.isAccessibilityTrusted
+            isVoiceTriggerEnabled = ready
+            voiceShortcutStatus = LocalizedMessage(
+                ready ? "voice_button.status.fn_released" : "voice_button.status.waiting"
+            )
+        }
         AppLogger.shared.write(
-            "PHONE VOICE FN \(shouldHold ? "DOWN" : "UP")"
+            "VOICE FN SOFTWARE \(isPressed ? "DOWN" : "UP") reason=\(reason)"
         )
         return true
+    }
+
+    private func releaseVoiceFunctionKey(reason: String) {
+        guard voiceFunctionKeyLatch.isHeld else { return }
+        _ = updateVoiceFunctionKeyState(reason: reason)
+    }
+
+    private func refreshVoiceFunctionKeyReadiness() {
+        guard !voiceFunctionKeyLatch.isHeld else { return }
+        let ready = hidMonitor.isVoiceKeyMonitoringReady &&
+            KeyboardInjector.isAccessibilityTrusted
+        isVoiceTriggerEnabled = ready
+        voiceShortcutStatus = LocalizedMessage(
+            ready ? "voice_button.status.fn_enabled" : "voice_button.status.waiting"
+        )
     }
 }

@@ -372,6 +372,13 @@ final class VirtualAudioOutput {
         }
     }
 
+    func cancelPendingSessionDrain() {
+        playbackLock.lock()
+        drainCompletion = nil
+        drainGeneration &+= 1
+        playbackLock.unlock()
+    }
+
     private func flushPlayer() {
         playbackLock.lock()
         pendingVoiceBufferCount = 0

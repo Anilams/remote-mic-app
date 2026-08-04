@@ -99,6 +99,18 @@ enum RemoteNativeEvent: Equatable {
     case systemKey(type: Int32)
 }
 
+enum RemoteVoiceKey {
+    // RC003 exposes the microphone button as keyboard usage F5. The matching
+    // macOS virtual key code is used only after a raw report from this remote,
+    // so the Mac keyboard's own F5 key remains untouched.
+    static let hidUsage: UInt16 = 0x3E
+    static let nativeEvent = RemoteNativeEvent.keyboard(keyCode: 96)
+
+    static func suppressionEvent(forHIDUsage usage: UInt16) -> RemoteNativeEvent? {
+        usage == hidUsage ? nativeEvent : nil
+    }
+}
+
 enum RemoteEventEdge: Equatable {
     case down
     case up
@@ -442,19 +454,16 @@ enum RemoteHIDReportParser {
 
 enum HIDPermissionGate {
     static func canMonitor(
-        mappingEnabled: Bool,
         inputMonitoringGranted: Bool,
         accessibilityGranted: Bool
     ) -> Bool {
-        mappingEnabled && inputMonitoringGranted && accessibilityGranted
+        inputMonitoringGranted && accessibilityGranted
     }
 
     static func nextPermissionRequest(
-        mappingEnabled: Bool,
         inputMonitoringGranted: Bool,
         accessibilityGranted: Bool
     ) -> HIDPermissionRequest {
-        guard mappingEnabled else { return .none }
         if !inputMonitoringGranted { return .inputMonitoring }
         if !accessibilityGranted { return .accessibility }
         return .none

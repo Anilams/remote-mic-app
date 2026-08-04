@@ -95,7 +95,9 @@ enum KeyboardInjector {
         accessibilityTrusted: () -> Bool = { isAccessibilityTrusted },
         keyStatePoster: KeyStatePoster = postKeyState
     ) -> Bool {
-        guard accessibilityTrusted() else { return false }
+        // Always attempt key-up so permission changes or shutdown cannot leave
+        // a synthetic Fn press latched in the current session.
+        guard !isPressed || accessibilityTrusted() else { return false }
         return keyStatePoster(
             functionKeyCode,
             isPressed,

@@ -3,6 +3,29 @@ import Testing
 
 @Suite("Voice Fn hold")
 struct VoiceFunctionKeyLatchTests {
+    @Test func holdsThroughBluetoothDrainAndAcrossVoiceSources() {
+        #expect(VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: true,
+            bluetoothDrainPending: false,
+            mobileStreaming: false
+        ))
+        #expect(VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: false,
+            bluetoothDrainPending: true,
+            mobileStreaming: false
+        ))
+        #expect(VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: false,
+            bluetoothDrainPending: false,
+            mobileStreaming: true
+        ))
+        #expect(!VoiceFunctionKeyPolicy.shouldHold(
+            bluetoothStreaming: false,
+            bluetoothDrainPending: false,
+            mobileStreaming: false
+        ))
+    }
+
     @Test func emitsOnePressAndOneReleasePerStream() {
         var latch = VoiceFunctionKeyLatch()
 

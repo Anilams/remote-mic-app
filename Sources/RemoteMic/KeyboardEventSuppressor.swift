@@ -84,11 +84,15 @@ final class KeyboardEventSuppressor {
 
     func arm(button: RemoteButton, edge: RemoteEventEdge) {
         guard let nativeEvent = button.nativeEvent else { return }
+        arm(event: nativeEvent, edge: edge)
+    }
+
+    func arm(event: RemoteNativeEvent, edge: RemoteEventEdge) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         pendingEvents.removeAll { $0.expiresAt <= now }
         pendingEvents.append(PendingEvent(
-            event: nativeEvent,
+            event: event,
             edge: edge,
             expiresAt: now + 0.18
         ))

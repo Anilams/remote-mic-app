@@ -5,6 +5,16 @@ enum VoiceFunctionKeyTransition: Equatable {
     case release
 }
 
+enum VoiceFunctionKeyPolicy {
+    static func shouldHold(
+        bluetoothStreaming: Bool,
+        bluetoothDrainPending: Bool,
+        mobileStreaming: Bool
+    ) -> Bool {
+        bluetoothStreaming || bluetoothDrainPending || mobileStreaming
+    }
+}
+
 struct VoiceFunctionKeyLatch {
     private(set) var isHeld = false
 

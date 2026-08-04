@@ -37,7 +37,7 @@ The bundle contains en.lproj and zh-Hans.lproj with Localizable.strings, InfoPli
 | HIDRemoteMonitor.swift | raw RC003 HID reports, exclusive/compatibility mode, repeat behavior, and active buttons |
 | KeyboardEventSuppressor.swift | short suppression of duplicate native events in compatibility mode |
 | KeyboardInjector.swift | keyboard, media-key, and preset-app actions |
-| RemoteVoiceFunctionMapper.swift | RC003-only voice-button F5 to Fn/Globe mapping and restoration |
+| VoiceFunctionKeyLatch.swift | idempotent software Fn press/release state for remote and phone voice sessions |
 | AppSettings.swift | persistent audio, language, HID, mapping, and peripheral settings |
 
 ## Bluetooth and ATVV
@@ -81,9 +81,9 @@ Install scripts verify architecture, minimum system version, and code signature,
 
 ## HID and button mapping
 
-Custom mapping is off by default. When enabled, Input Monitoring and Accessibility are both required; otherwise HID handling fails closed.
+Custom mapping is off by default. Software Fn and suppression of the voice button's original F5 always require Input Monitoring and Accessibility; ordinary buttons are taken over only when custom mapping is enabled.
 
-HIDRemoteMonitor first tries to open RC003 exclusively. If macOS rejects exclusive access, it falls back to nonexclusive monitoring. KeyboardEventSuppressor then suppresses matching native system events for 180 milliseconds after an RC003 raw report. Synthesized events carry a separate marker and are not suppressed again.
+When custom mapping is enabled, HIDRemoteMonitor first tries to open RC003 exclusively and falls back to nonexclusive monitoring if macOS rejects exclusive access. With custom mapping disabled, it still monitors the voice key nonexclusively but leaves ordinary buttons to the system. KeyboardEventSuppressor suppresses matching native events for 180 milliseconds after an RC003 raw report. Synthesized events carry a separate marker and are not suppressed again.
 
 | Remote button | Default action |
 | --- | --- |
@@ -99,11 +99,11 @@ Users can also choose mute, play/pause, or launch Codex, Claude, cmux, WeChat, C
 
 Direction, Back, and volume buttons can hold-repeat. Normal physical button activity is published to SwiftUI to highlight the remote diagram and select its mapping row.
 
-## Voice-button Fn mapping
+## Voice-button software Fn
 
-The RC003 voice button appears as keyboard F5 on usage page 0x07, usage 0x3E. RemoteVoiceFunctionMapper matches only RC003 vendor/product IDs and maps that usage to Apple vendor top-case Fn/Globe on usage page 0xFF, usage 0x03.
+The RC003 voice button appears as keyboard F5 on usage page 0x07, usage 0x3E. The app does not write macOS `UserKeyMapping`, so it neither overwrites nor can be overwritten by Capslox, Karabiner-Elements, or other key-remapping software.
 
-The mapping is applied at app launch or Bluetooth ready. VoiceFunctionKeyLatch guarantees one press and one release for every voice session. On exit, the app restores the source usage's prior mapping while preserving unrelated mappings changed during runtime.
+After a raw HID report from this remote, compatibility mode suppresses only the matching system F5 Down/Up in a short window; the Mac keyboard's own F5 remains unaffected. Bluetooth voice start posts software Fn Down through KeyboardInjector. Release drains queued audio for up to 0.75 seconds before posting Fn Up. VoiceFunctionKeyLatch makes repeated callbacks idempotent, while Bluetooth disconnect and app termination force a final release.
 
 ## Menu bar and window
 

@@ -62,11 +62,12 @@ The Menu action uses the native macOS context-menu key rather than Shift-F10. If
 The Fn function applies only to the supported Xiaomi Bluetooth remote; it never changes a MacBook keyboard or other devices.
 
 1. Confirm that Bluetooth status shows a successful connection.
-2. Quit and relaunch Remote Mic so the device mapping can be applied again.
-3. Confirm that the remote is a Xiaomi Bluetooth Remote 2 Pro.
-4. Inspect **Voice Trigger** under **Connection & Voice**.
+2. Confirm that Remote Mic has both Input Monitoring and Accessibility access.
+3. If access was just granted, quit and relaunch Remote Mic.
+4. Confirm that the remote is a Xiaomi Bluetooth Remote 2 Pro.
+5. Inspect **Voice Trigger** under **Connection & Voice**.
 
-Remote Mic restores the remote voice-button setting that existed before launch when it quits.
+Remote Mic uses software Fn and does not write `UserKeyMapping`, so it can run alongside Capslox, Karabiner-Elements, and similar remapping tools. If only the remote voice button still triggers F5, grant Input Monitoring again and relaunch Remote Mic. The Mac keyboard's own F5 is never suppressed.
 
 ## macOS blocks the installer
 

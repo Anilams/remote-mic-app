@@ -4,6 +4,11 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 OUTPUT="$ROOT/.build/self-test/RemoteMicSelfTest"
 
+if rg -q 'UserKeyMapping|IOHIDServiceClientSetProperty' "$ROOT/Sources/RemoteMic"; then
+  print -u2 "Remote Mic must not write hardware key mappings"
+  exit 1
+fi
+
 mkdir -p "${OUTPUT:h}"
 xcrun swiftc \
   "$ROOT/Sources/RemoteMic/ATVVProtocol.swift" \
@@ -12,7 +17,6 @@ xcrun swiftc \
   "$ROOT/Sources/RemoteMic/AppSettings.swift" \
   "$ROOT/Sources/RemoteMic/Localization.swift" \
   "$ROOT/Sources/RemoteMic/VoiceFunctionKeyLatch.swift" \
-  "$ROOT/Sources/RemoteMic/RemoteVoiceFunctionMapper.swift" \
   "$ROOT/Sources/RemoteMic/AppLogger.swift" \
   "$ROOT/Sources/RemoteMic/TestTone.swift" \
   "$ROOT/Tests/SelfTest/main.swift" \

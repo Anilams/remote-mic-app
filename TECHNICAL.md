@@ -28,7 +28,7 @@
 | `HIDRemoteMonitor.swift` | RC003 原始 HID 报告、独占/兼容模式、按键重复和活动状态 |
 | `KeyboardEventSuppressor.swift` | 兼容模式下对同一遥控器原生系统事件的短时抑制 |
 | `KeyboardInjector.swift` | 键盘、媒体键和预置应用启动动作 |
-| `RemoteVoiceFunctionMapper.swift` | 只对 RC003 把语音键的 F5 usage 映射为 Fn/Globe，并在退出时恢复 |
+| `VoiceFunctionKeyLatch.swift` | 对实体遥控器与手机语音的软件 Fn 按下/释放进行幂等锁存 |
 | `AppSettings.swift` | 音频设备、增益、HID 开关、按键映射和外设标识持久化 |
 
 ## 国际化
@@ -80,9 +80,9 @@ ATVV 通道为：
 
 ## HID 与按键映射
 
-自定义按键映射默认关闭。启用后必须同时具备输入监控和辅助功能权限，否则 HID 处理失败关闭。
+自定义按键映射默认关闭。语音键的软件 Fn 与原始 F5 抑制始终需要输入监控和辅助功能权限；普通按键只有启用自定义映射后才会被接管。
 
-`HIDRemoteMonitor` 首先尝试独占打开 RC003。若 macOS 拒绝独占，则退回非独占监听，并由 `KeyboardEventSuppressor` 在收到 RC003 原始报告后的 180 毫秒窗口内抑制匹配的原生系统事件。合成事件带有独立标记，不会被再次抑制。
+启用自定义映射时，`HIDRemoteMonitor` 首先尝试独占打开 RC003；若 macOS 拒绝独占，则退回非独占监听。关闭自定义映射时仍以非独占方式监听语音键，但不会接管普通按键。`KeyboardEventSuppressor` 在收到 RC003 原始报告后的 180 毫秒窗口内抑制匹配的原生系统事件；合成事件带有独立标记，不会被再次抑制。
 
 默认映射为：
 
@@ -100,11 +100,11 @@ ATVV 通道为：
 
 方向、返回和音量键支持长按重复；打开应用动作不重复。普通实体按键活动状态会发布到 SwiftUI，用于高亮遥控器示意图和定位映射行。
 
-## 语音键 Fn 映射
+## 语音键软件 Fn
 
-RC003 的语音键以键盘 F5（usage page `0x07`、usage `0x3E`）出现。`RemoteVoiceFunctionMapper` 只匹配 RC003 的 Vendor ID/Product ID，并把该 usage 映射为 Apple vendor top-case Fn/Globe（usage page `0xFF`、usage `0x03`）。
+RC003 的语音键以键盘 F5（usage page `0x07`、usage `0x3E`）出现。应用不写入 macOS `UserKeyMapping`，因此不会覆盖 Capslox、Karabiner-Elements 或其他改键软件的配置，也不会被它们覆盖。
 
-应用启动或蓝牙 ready 时应用映射；语音流开始和结束通过 `VoiceFunctionKeyLatch` 保证每个会话只产生一次按下和一次释放。应用退出时恢复启动前该 source usage 的映射，同时保留运行期间其他来源的映射变化。
+收到该遥控器的原始 HID 报告后，兼容模式只在短时窗口内抑制相应的系统 F5 Down/Up；Mac 键盘自己的 F5 不受影响。蓝牙语音流开始时通过 `KeyboardInjector` 发送软件 Fn Down，松开后先排空已排队音频（最多 0.75 秒）再发送 Fn Up。`VoiceFunctionKeyLatch` 保证重复回调不会产生重复事件；蓝牙断线和应用退出会立即执行兜底释放。
 
 ## 菜单栏与窗口
 

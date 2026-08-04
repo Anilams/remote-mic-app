@@ -170,6 +170,16 @@ struct RemoteButtonsTests {
             }
         ))
         #expect(!didPost)
+
+        #expect(KeyboardInjector.setFunctionKeyPressed(
+            false,
+            accessibilityTrusted: { false },
+            keyStatePoster: { _, isDown, _ in
+                didPost = !isDown
+                return true
+            }
+        ))
+        #expect(didPost)
     }
 
     @Test func unconfiguredCustomShortcutDoesNotReportPermissionFailure() {
@@ -603,43 +613,41 @@ struct RemoteButtonsTests {
 
     @Test func HIDPermissionGateFailsClosed() {
         #expect(!HIDPermissionGate.canMonitor(
-            mappingEnabled: true,
             inputMonitoringGranted: false,
             accessibilityGranted: true
         ))
         #expect(!HIDPermissionGate.canMonitor(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: false
         ))
         #expect(HIDPermissionGate.canMonitor(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: true
         ))
     }
 
-    @Test func HIDPermissionRequestsAreSequentialAndOptIn() {
+    @Test func HIDPermissionRequestsProtectTheCoreVoiceKey() {
         #expect(HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: false,
-            inputMonitoringGranted: false,
-            accessibilityGranted: false
-        ) == .none)
-        #expect(HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: true,
             inputMonitoringGranted: false,
             accessibilityGranted: false
         ) == .inputMonitoring)
         #expect(HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: false
         ) == .accessibility)
         #expect(HIDPermissionGate.nextPermissionRequest(
-            mappingEnabled: true,
             inputMonitoringGranted: true,
             accessibilityGranted: true
         ) == .none)
+    }
+
+    @Test func remoteVoiceUsageSuppressesOnlyF5() {
+        #expect(RemoteVoiceKey.hidUsage == 0x3E)
+        #expect(
+            RemoteVoiceKey.suppressionEvent(forHIDUsage: 0x3E) ==
+                .keyboard(keyCode: 96)
+        )
+        #expect(RemoteVoiceKey.suppressionEvent(forHIDUsage: RemoteButton.up.hidUsage) == nil)
     }
 
     @Test func savedBindingsMergeWithDefaults() throws {

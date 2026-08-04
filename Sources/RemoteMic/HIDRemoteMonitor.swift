@@ -52,6 +52,7 @@ final class HIDRemoteMonitor {
     private var longPressTimers: [RemoteButton: DispatchSourceTimer] = [:]
     private var permissionMonitor: DispatchSourceTimer?
     private(set) var status = LocalizedMessage("button_mapping.status.disabled")
+    private(set) var isVoiceKeyMonitoringReady = false
     var onStatus: ((LocalizedMessage) -> Void)?
     var onActiveButtons: ((Set<RemoteButton>) -> Void)?
     var onButtonPressed: ((RemoteButton) -> Void)?
@@ -75,17 +76,12 @@ final class HIDRemoteMonitor {
 
     func start() {
         stop()
-        guard settings.customMappingEnabled else {
-            updateStatus(LocalizedMessage("button_mapping.status.system_managed"))
-            return
-        }
         let inputGranted = Self.isInputMonitoringGranted
         let accessibilityGranted = KeyboardInjector.isAccessibilityTrusted
         AppLogger.shared.write(
             "HID PERMISSIONS input=\(inputGranted) accessibility=\(accessibilityGranted)"
         )
         guard HIDPermissionGate.canMonitor(
-            mappingEnabled: settings.customMappingEnabled,
             inputMonitoringGranted: inputGranted,
             accessibilityGranted: accessibilityGranted
         ) else {
@@ -99,6 +95,10 @@ final class HIDRemoteMonitor {
 
         let suppressionReady = eventSuppressor.start()
         AppLogger.shared.write("HID FILTER ready=\(suppressionReady)")
+        guard suppressionReady else {
+            updateStatus(LocalizedMessage("button_mapping.error.event_filter_failed"))
+            return
+        }
 
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         let matching = [
@@ -129,12 +129,20 @@ final class HIDRemoteMonitor {
             return
         }
         self.manager = manager
+        isVoiceKeyMonitoringReady = true
         startPermissionMonitor()
-        updateStatus(LocalizedMessage("button_mapping.status.waiting_for_device"))
-        AppLogger.shared.write("HID START mode=adaptive")
+        updateStatus(LocalizedMessage(
+            settings.customMappingEnabled
+                ? "button_mapping.status.waiting_for_device"
+                : "button_mapping.status.system_managed"
+        ))
+        AppLogger.shared.write(
+            "HID START mode=\(settings.customMappingEnabled ? "adaptive" : "voice_monitor")"
+        )
     }
 
     func stop() {
+        isVoiceKeyMonitoringReady = false
         permissionMonitor?.cancel()
         permissionMonitor = nil
         repeatTimers.values.forEach { $0.cancel() }
@@ -164,37 +172,47 @@ final class HIDRemoteMonitor {
             return
         }
         guard activeDevice == nil else { return }
-        let seizeResult = IOHIDDeviceOpen(
-            device,
-            IOOptionBits(kIOHIDOptionsTypeSeizeDevice)
-        )
-        if seizeResult == kIOReturnSuccess {
-            activeDevice = device
-            activeDeviceIsSeized = true
-            updateStatus(LocalizedMessage("button_mapping.status.connected"))
-            AppLogger.shared.write("HID CONNECTED mode=seized")
-            return
+        var seizeResult: IOReturn?
+        if settings.customMappingEnabled {
+            let result = IOHIDDeviceOpen(
+                device,
+                IOOptionBits(kIOHIDOptionsTypeSeizeDevice)
+            )
+            seizeResult = result
+            if result == kIOReturnSuccess {
+                activeDevice = device
+                activeDeviceIsSeized = true
+                updateStatus(LocalizedMessage("button_mapping.status.connected"))
+                AppLogger.shared.write("HID CONNECTED mode=seized")
+                return
+            }
         }
 
         let monitorResult = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
         guard monitorResult == kIOReturnSuccess else {
             updateStatus(LocalizedMessage("button_mapping.error.device_read_failed", arguments: [String(monitorResult)]))
             AppLogger.shared.write(
-                "HID DEVICE OPEN FAILED seize=\(seizeResult) monitor=\(monitorResult)"
+                "HID DEVICE OPEN FAILED seize=\(seizeResult.map { String($0) } ?? "not_attempted") " +
+                    "monitor=\(monitorResult)"
             )
             return
         }
 
         activeDevice = device
         activeDeviceIsSeized = false
-        updateStatus(
-            LocalizedMessage(
-                eventSuppressor.isRunning
-                    ? "button_mapping.status.connected_fallback"
-                    : "button_mapping.status.connected_system_actions_may_remain"
+        if settings.customMappingEnabled {
+            updateStatus(
+                LocalizedMessage(
+                    eventSuppressor.isRunning
+                        ? "button_mapping.status.connected_fallback"
+                        : "button_mapping.status.connected_system_actions_may_remain"
+                )
             )
+        }
+        AppLogger.shared.write(
+            "HID CONNECTED mode=\(settings.customMappingEnabled ? "monitored" : "voice_monitor") " +
+                "seize_error=\(seizeResult.map { String($0) } ?? "not_attempted")"
         )
-        AppLogger.shared.write("HID CONNECTED mode=monitored seize_error=\(seizeResult)")
     }
 
     fileprivate func deviceDidRemove(device: IOHIDDevice) {
@@ -212,7 +230,7 @@ final class HIDRemoteMonitor {
     }
 
     fileprivate func handleReport(reportID: UInt32, data: Data) {
-        guard manager != nil, settings.customMappingEnabled else { return }
+        guard manager != nil else { return }
         guard runtimePermissionsAreValid() else {
             releaseForRevokedPermissions()
             return
@@ -223,6 +241,21 @@ final class HIDRemoteMonitor {
         let pressed = usages.subtracting(activeUsages)
         let released = activeUsages.subtracting(usages)
         activeUsages = usages
+
+        if !activeDeviceIsSeized {
+            if let usage = pressed.first(where: {
+                RemoteVoiceKey.suppressionEvent(forHIDUsage: $0) != nil
+            }), let event = RemoteVoiceKey.suppressionEvent(forHIDUsage: usage) {
+                eventSuppressor.arm(event: event, edge: .down)
+            }
+            if let usage = released.first(where: {
+                RemoteVoiceKey.suppressionEvent(forHIDUsage: $0) != nil
+            }), let event = RemoteVoiceKey.suppressionEvent(forHIDUsage: usage) {
+                eventSuppressor.arm(event: event, edge: .up)
+            }
+        }
+
+        guard settings.customMappingEnabled else { return }
         onActiveButtons?(RemoteButton.buttons(for: usages))
 
         for usage in pressed.sorted() {
