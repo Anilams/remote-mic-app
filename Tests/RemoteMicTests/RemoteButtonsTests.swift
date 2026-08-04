@@ -133,6 +133,74 @@ struct RemoteButtonsTests {
         #expect(posted == nil)
     }
 
+    @Test func arbitraryApplicationActionResolvesAndActivatesSelectedBundle() {
+        let target = CustomApplicationTarget(
+            bundleIdentifier: "dev.warp.Warp-Stable",
+            displayName: "Warp"
+        )
+        let expectedURL = URL(fileURLWithPath: "/Applications/Warp.app")
+        var openedURL: URL?
+
+        #expect(KeyboardInjector.send(
+            .openApplication,
+            customApplication: target,
+            applicationURL: { bundleIdentifier in
+                bundleIdentifier == target.bundleIdentifier ? expectedURL : nil
+            },
+            customApplicationOpener: { url, completion in
+                openedURL = url
+                completion(4_242, nil)
+            },
+            accessibilityTrusted: { false }
+        ))
+        #expect(openedURL == expectedURL)
+
+        openedURL = nil
+        #expect(KeyboardInjector.send(
+            .openApplication,
+            applicationURL: { _ in expectedURL },
+            customApplicationOpener: { url, _ in openedURL = url },
+            accessibilityTrusted: { false }
+        ))
+        #expect(openedURL == nil)
+    }
+
+    @Test func workspaceAndMediaActionsEmitExpectedSystemEvents() {
+        let keyboardCases: [(ButtonAction, CGKeyCode, CGEventFlags)] = [
+            (.missionControl, 126, .maskControl),
+            (.appExpose, 125, .maskControl),
+            (.previousSpace, 123, .maskControl),
+            (.nextSpace, 124, .maskControl),
+            (.launchpad, 118, .maskSecondaryFn),
+            (.lockScreen, 12, [.maskControl, .maskCommand]),
+        ]
+        for (action, expectedCode, expectedFlags) in keyboardCases {
+            var posted: (CGKeyCode, CGEventFlags)?
+            #expect(KeyboardInjector.send(
+                action,
+                accessibilityTrusted: { true },
+                keyPoster: { posted = ($0, $1) }
+            ))
+            #expect(posted?.0 == expectedCode)
+            #expect(posted?.1 == expectedFlags)
+        }
+
+        let mediaCases: [(ButtonAction, Int32)] = [
+            (.playPause, 16),
+            (.previousTrack, 18),
+            (.nextTrack, 17),
+        ]
+        for (action, expectedType) in mediaCases {
+            var postedType: Int32?
+            #expect(KeyboardInjector.send(
+                action,
+                accessibilityTrusted: { true },
+                systemKeyPoster: { postedType = $0 }
+            ))
+            #expect(postedType == expectedType)
+        }
+    }
+
     @Test func phoneVoicePostsFunctionKeyDownAndUp() {
         var posted: [(CGKeyCode, Bool, CGEventFlags)] = []
         let poster: KeyboardInjector.KeyStatePoster = { code, isDown, flags in
@@ -826,6 +894,90 @@ struct RemoteButtonsTests {
         restored.resetBindings()
         #expect(restored.action(for: .tv) == .appSwitcher)
         #expect(!restored.hasSecondaryAction(for: .tv))
+    }
+
+    @Test func arbitraryApplicationsAndPerAppProfilesPersistFallbackAndExport() throws {
+        let sourceSuiteName = "RemoteMicTests.\(UUID().uuidString)"
+        let sourceDefaults = try #require(UserDefaults(suiteName: sourceSuiteName))
+        defer { sourceDefaults.removePersistentDomain(forName: sourceSuiteName) }
+        let warp = CustomApplicationTarget(
+            bundleIdentifier: "dev.warp.Warp-Stable",
+            displayName: "Warp"
+        )
+        let music = CustomApplicationTarget(
+            bundleIdentifier: "com.apple.Music",
+            displayName: "Music"
+        )
+
+        let settings = AppSettings(defaults: sourceDefaults)
+        settings.setAction(.openApplication, for: .tv)
+        settings.setApplication(warp, for: .tv)
+        settings.addApplicationProfile(warp)
+        settings.setAction(
+            .nextTrack,
+            for: .right,
+            trigger: .singleClick,
+            profileBundleIdentifier: warp.bundleIdentifier
+        )
+        settings.setAction(
+            .openApplication,
+            for: .tv,
+            trigger: .doubleClick,
+            profileBundleIdentifier: warp.bundleIdentifier
+        )
+        settings.setApplication(
+            music,
+            for: .tv,
+            trigger: .doubleClick,
+            profileBundleIdentifier: warp.bundleIdentifier
+        )
+
+        let restored = AppSettings(defaults: sourceDefaults)
+        #expect(restored.configuredAction(for: .tv, trigger: .singleClick) == ConfiguredButtonAction(
+            action: .openApplication,
+            application: warp
+        ))
+        #expect(restored.effectiveConfiguredAction(
+            for: .right,
+            trigger: .singleClick,
+            frontmostBundleIdentifier: warp.bundleIdentifier
+        ).action == .nextTrack)
+        #expect(restored.effectiveConfiguredAction(
+            for: .right,
+            trigger: .singleClick,
+            frontmostBundleIdentifier: "com.apple.Safari"
+        ).action == .arrowRight)
+        #expect(restored.effectiveConfiguredAction(
+            for: .tv,
+            trigger: .doubleClick,
+            frontmostBundleIdentifier: warp.bundleIdentifier
+        ).application == music)
+
+        let exportedData = try restored.exportedConfigurationData()
+        let targetSuiteName = "RemoteMicTests.\(UUID().uuidString)"
+        let targetDefaults = try #require(UserDefaults(suiteName: targetSuiteName))
+        defer { targetDefaults.removePersistentDomain(forName: targetSuiteName) }
+        let imported = AppSettings(defaults: targetDefaults)
+        try imported.importConfiguration(from: exportedData)
+        #expect(imported.applicationProfiles[warp.bundleIdentifier]?.application == warp)
+        #expect(imported.application(for: .tv) == warp)
+        #expect(imported.effectiveConfiguredAction(
+            for: .right,
+            trigger: .singleClick,
+            frontmostBundleIdentifier: warp.bundleIdentifier
+        ).action == .nextTrack)
+
+        imported.setAction(
+            nil,
+            for: .right,
+            trigger: .singleClick,
+            profileBundleIdentifier: warp.bundleIdentifier
+        )
+        #expect(imported.effectiveConfiguredAction(
+            for: .right,
+            trigger: .singleClick,
+            frontmostBundleIdentifier: warp.bundleIdentifier
+        ).action == .arrowRight)
     }
 
     @Test func migratesLegacyExclusiveToggleToCustomMappingToggle() throws {

@@ -27,9 +27,9 @@
 | `AudioOutput.swift` | CoreAudio 输出设备枚举和 16 kHz 单声道语音写入 |
 | `HIDRemoteMonitor.swift` | RC003 原始 HID 报告、独占/兼容模式、按键重复和活动状态 |
 | `KeyboardEventSuppressor.swift` | 兼容模式下对同一遥控器原生系统事件的短时抑制 |
-| `KeyboardInjector.swift` | 键盘、媒体键和预置应用启动动作 |
+| `KeyboardInjector.swift` | 键盘、系统、媒体键和任意应用启动动作 |
 | `VoiceFunctionKeyLatch.swift` | 对实体遥控器与手机语音的软件 Fn 按下/释放进行幂等锁存 |
-| `AppSettings.swift` | 音频设备、增益、HID 开关、按键映射和外设标识持久化 |
+| `AppSettings.swift` | 音频设备、增益、HID 开关、全局/App 按键映射和外设标识持久化 |
 
 ## 国际化
 
@@ -96,7 +96,9 @@ ATVV 通道为：
 | 电源 | Escape |
 | 音量 + / - | 系统音量增减 |
 
-用户还可以选择系统静音、播放/暂停，或打开 Codex、Claude、cmux、微信、Cursor、Xcode、Slack、企业微信、网易云音乐、Chrome、Safari 和 Zed。选择器只显示当前已安装的预置应用，但会保留后来被卸载的已有映射；应用启动动作不会重复创建实例。
+用户还可以选择 Mission Control、App Exposé、上一个/下一个桌面、Launchpad、锁屏、系统静音、播放/暂停、上一首/下一首，以及通过 `NSOpenPanel` 选择任意已安装 App。任意应用动作保存显示名称和 Bundle Identifier，执行时通过 `NSWorkspace` 重新解析当前位置；应用已运行时只激活现有实例。
+
+按键配置分为全局配置和按前台应用 Bundle Identifier 匹配的 App Profile。Profile 只保存明确覆盖的单击、双击或长按动作，未覆盖项实时回退全局配置；`HIDRemoteMonitor` 和手机遥控器均在触发时读取 `NSWorkspace.shared.frontmostApplication`，因此切换前台 App 后无需重启监听。旧版固定 `ButtonAction`、快捷键和二级触发 JSON 保持可解码，新字段以可选字段加入版本 1 配置导入导出。
 
 方向、返回和音量键支持长按重复；打开应用动作不重复。普通实体按键活动状态会发布到 SwiftUI，用于高亮遥控器示意图和定位映射行。
 
@@ -119,7 +121,7 @@ RC003 的语音键以键盘 F5（usage page `0x07`、usage `0x3E`）出现。应
 
 - 语音 PCM 只存在于进程内存和用户选择的 CoreAudio 输出链路中，不落盘、不上传；
 - 测试音只在内存生成；
-- 持久化内容包括增益、音频设备 UID、自定义映射开关、按键绑定和 macOS 外设 UUID；
+- 持久化内容包括增益、音频设备 UID、自定义映射开关、全局/App 按键绑定、所选应用名称和 Bundle Identifier，以及 macOS 外设 UUID；
 - 日志位于 `~/Library/Logs/RemoteMic/runtime.log`，记录状态和错误，不记录语音内容、蓝牙地址或外设 UUID。
 
 ## 构建与测试
@@ -133,7 +135,7 @@ xcrun swift test
 ./scripts/verify-app.sh
 ```
 
-`scripts/test.sh` 运行 36 项协议/策略自检并编译完整应用。当前 Swift Testing 测试为 76 项，覆盖 ATVV、蓝牙生命周期、音频设备策略、按键、权限、语言选择持久化与即时 Locale 更新、Fn 映射和测试音。
+`scripts/test.sh` 运行 35 项协议/策略自检并编译完整应用。当前 Swift Testing 测试为 94 项，覆盖 ATVV、蓝牙生命周期、音频设备策略、全局/App 按键映射、任意应用与系统/媒体动作、配置迁移、权限、语言选择持久化与即时 Locale 更新、Fn 映射和测试音。
 
 构建并启动应用：
 

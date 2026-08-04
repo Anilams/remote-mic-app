@@ -343,6 +343,31 @@ if let defaults = UserDefaults(suiteName: suiteName) {
             settings.customMappingEnabled,
         "saved bindings and legacy mapping toggle migrate"
     )
+    let warp = CustomApplicationTarget(
+        bundleIdentifier: "dev.warp.Warp-Stable",
+        displayName: "Warp"
+    )
+    settings.addApplicationProfile(warp)
+    settings.setAction(
+        .nextTrack,
+        for: .right,
+        trigger: .singleClick,
+        profileBundleIdentifier: warp.bundleIdentifier
+    )
+    let restored = AppSettings(defaults: defaults)
+    check(
+        restored.effectiveConfiguredAction(
+            for: .right,
+            trigger: .singleClick,
+            frontmostBundleIdentifier: warp.bundleIdentifier
+        ).action == .nextTrack &&
+            restored.effectiveConfiguredAction(
+                for: .right,
+                trigger: .singleClick,
+                frontmostBundleIdentifier: "com.apple.Safari"
+            ).action == .arrowRight,
+        "application profiles persist and fall back to global bindings"
+    )
     defaults.removePersistentDomain(forName: suiteName)
 } else {
     check(false, "saved bindings merge with defaults")

@@ -36,9 +36,9 @@ The bundle contains en.lproj and zh-Hans.lproj with Localizable.strings, InfoPli
 | AudioOutput.swift | CoreAudio output discovery and 16 kHz mono voice delivery |
 | HIDRemoteMonitor.swift | raw RC003 HID reports, exclusive/compatibility mode, repeat behavior, and active buttons |
 | KeyboardEventSuppressor.swift | short suppression of duplicate native events in compatibility mode |
-| KeyboardInjector.swift | keyboard, media-key, and preset-app actions |
+| KeyboardInjector.swift | keyboard, system, media-key, and arbitrary-app actions |
 | VoiceFunctionKeyLatch.swift | idempotent software Fn press/release state for remote and phone voice sessions |
-| AppSettings.swift | persistent audio, language, HID, mapping, and peripheral settings |
+| AppSettings.swift | persistent audio, language, HID, global/per-app mapping, and peripheral settings |
 
 ## Bluetooth and ATVV
 
@@ -95,7 +95,9 @@ When custom mapping is enabled, HIDRemoteMonitor first tries to open RC003 exclu
 | Power | Escape |
 | Volume + / - | System volume up/down |
 
-Users can also choose mute, play/pause, or launch Codex, Claude, cmux, WeChat, Cursor, Xcode, Slack, WeCom, NetEase Cloud Music, Chrome, Safari, and Zed. The picker hides unavailable preset apps but retains an already configured app that was later removed. App-launch actions do not repeat.
+Users can also choose Mission Control, App Exposé, previous/next desktop, Launchpad, screen lock, mute, play/pause, previous/next track, or select any installed app through `NSOpenPanel`. Arbitrary-app actions persist the display name and bundle identifier, resolve the current location through `NSWorkspace`, and activate an existing instance instead of launching a duplicate.
+
+Mappings have a Global profile plus optional per-app profiles keyed by the frontmost application's bundle identifier. A profile stores only explicit single-, double-, or long-press overrides, and every missing override falls back to Global at execution time. Both `HIDRemoteMonitor` and the phone remote resolve the frontmost app for each action. Existing fixed `ButtonAction`, shortcut, and secondary-trigger JSON remains decodable; the new data is carried by optional fields in version 1 configuration exports.
 
 Direction, Back, and volume buttons can hold-repeat. Normal physical button activity is published to SwiftUI to highlight the remote diagram and select its mapping row.
 
@@ -118,7 +120,7 @@ On macOS 26, the settings window uses native `glassEffect`, glass button styles,
 
 - Voice PCM exists only in process memory and the selected CoreAudio output path. It is not saved or uploaded.
 - Test tone is generated only in memory.
-- Persistent values include language, gain, audio device UID, custom-mapping state, button bindings, and the macOS peripheral UUID.
+- Persistent values include language, gain, audio device UID, custom-mapping state, global/per-app bindings, selected app names and bundle identifiers, and the macOS peripheral UUID.
 - Runtime logs are written to ~/Library/Logs/RemoteMic/runtime.log. They contain status and errors but not voice content, Bluetooth addresses, or peripheral UUIDs.
 
 ## Build and test
@@ -130,7 +132,7 @@ Development verification:
     ./scripts/build-app.sh
     ./scripts/verify-app.sh
 
-scripts/test.sh runs 36 protocol and policy self-tests and compiles the full app. The current Swift Testing suite contains 76 tests covering ATVV, Bluetooth lifecycle, audio-device policy, button mapping, permissions, language-selection persistence and immediate locale updates, Fn mapping, and test tone behavior.
+scripts/test.sh runs 35 protocol and policy self-tests and compiles the full app. The current Swift Testing suite contains 94 tests covering ATVV, Bluetooth lifecycle, audio-device policy, global/per-app mappings, arbitrary-app and system/media actions, configuration migration, permissions, language-selection persistence and immediate locale updates, Fn mapping, and test tone behavior.
 
 Build and launch:
 

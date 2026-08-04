@@ -10,10 +10,15 @@ enum KeyboardInjector {
         PresetApplication,
         @escaping (pid_t?, Error?) -> Void
     ) -> Void
+    typealias CustomApplicationOpener = (
+        URL,
+        @escaping (pid_t?, Error?) -> Void
+    ) -> Void
     typealias ApplicationFocuser = (URL, PresetApplication, pid_t, UInt64) -> Void
     typealias CmuxCommandRunner = (URL, [String], TimeInterval) -> CmuxCommandResult
     typealias KeyPoster = (CGKeyCode, CGEventFlags) -> Void
     typealias KeyStatePoster = (CGKeyCode, Bool, CGEventFlags) -> Bool
+    typealias SystemKeyPoster = (Int32) -> Void
 
     struct AccessibilityTextCandidate: Equatable {
         let role: String
@@ -109,6 +114,7 @@ enum KeyboardInjector {
     static func send(
         _ action: ButtonAction,
         shortcut: CustomKeyboardShortcut? = nil,
+        customApplication: CustomApplicationTarget? = nil,
         applicationURL: (String) -> URL? = {
             if $0 == PresetApplication.remoteMic.bundleIdentifier {
                 return Bundle.main.bundleURL
@@ -116,9 +122,11 @@ enum KeyboardInjector {
             return NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
         },
         applicationOpener: ApplicationOpener = openApplication,
+        customApplicationOpener: CustomApplicationOpener = openCustomApplication,
         applicationFocuser: @escaping ApplicationFocuser = focusApplication,
         accessibilityTrusted: () -> Bool = { isAccessibilityTrusted },
-        keyPoster: KeyPoster = { postKey(code: $0, flags: $1) }
+        keyPoster: KeyPoster = { postKey(code: $0, flags: $1) },
+        systemKeyPoster: SystemKeyPoster = { postSystemKey(type: $0) }
     ) -> Bool {
         guard action != .disabled else { return true }
         if let application = action.presetApplication {
@@ -130,6 +138,31 @@ enum KeyboardInjector {
                 applicationOpener: applicationOpener,
                 applicationFocuser: applicationFocuser
             )
+            return true
+        }
+        if action == .openApplication {
+            guard let customApplication, customApplication.isValid else {
+                AppLogger.shared.write("APP ACTION ignored reason=not_configured")
+                return true
+            }
+            guard let url = applicationURL(customApplication.bundleIdentifier) else {
+                AppLogger.shared.write(
+                    "APP ACTION unavailable bundle=\(customApplication.bundleIdentifier)"
+                )
+                return true
+            }
+            customApplicationOpener(url) { _, error in
+                if let error {
+                    AppLogger.shared.write(
+                        "APP ACTION failed bundle=\(customApplication.bundleIdentifier) " +
+                            "error=\(error.localizedDescription)"
+                    )
+                } else {
+                    AppLogger.shared.write(
+                        "APP ACTION opened bundle=\(customApplication.bundleIdentifier)"
+                    )
+                }
+            }
             return true
         }
         if action == .customShortcut, shortcut == nil {
@@ -157,23 +190,39 @@ enum KeyboardInjector {
             keyPoster(51, [])
         case .showDesktop:
             keyPoster(103, .maskSecondaryFn)
+        case .missionControl:
+            keyPoster(126, .maskControl)
+        case .appExpose:
+            keyPoster(125, .maskControl)
+        case .previousSpace:
+            keyPoster(123, .maskControl)
+        case .nextSpace:
+            keyPoster(124, .maskControl)
+        case .launchpad:
+            keyPoster(118, .maskSecondaryFn)
+        case .lockScreen:
+            keyPoster(12, [.maskControl, .maskCommand])
         case .contextMenu:
             keyPoster(contextualMenuKeyCode, [])
         case .appSwitcher:
             keyPoster(48, .maskCommand)
         case .volumeUp:
-            postSystemKey(type: 0)
+            systemKeyPoster(0)
         case .volumeDown:
-            postSystemKey(type: 1)
+            systemKeyPoster(1)
         case .volumeMute:
-            postSystemKey(type: 7)
+            systemKeyPoster(7)
         case .playPause:
-            postSystemKey(type: 16)
+            systemKeyPoster(16)
+        case .previousTrack:
+            systemKeyPoster(18)
+        case .nextTrack:
+            systemKeyPoster(17)
         case .customShortcut:
             if let shortcut {
                 keyPoster(CGKeyCode(shortcut.keyCode), shortcut.cgEventFlags)
             }
-        case .openRemoteMic, .openCodex, .openClaude, .openCmux, .openWeChat, .openCursor, .openXcode,
+        case .openApplication, .openRemoteMic, .openCodex, .openClaude, .openCmux, .openWeChat, .openCursor, .openXcode,
              .openSlack, .openWeCom, .openNeteaseMusic, .openChrome, .openSafari, .openZed:
             break
         }
@@ -209,6 +258,18 @@ enum KeyboardInjector {
     private static func openApplication(
         at url: URL,
         application: PresetApplication,
+        completion: @escaping (pid_t?, Error?) -> Void
+    ) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { runningApplication, error in
+            completion(runningApplication?.processIdentifier, error)
+        }
+    }
+
+    private static func openCustomApplication(
+        at url: URL,
         completion: @escaping (pid_t?, Error?) -> Void
     ) {
         let configuration = NSWorkspace.OpenConfiguration()

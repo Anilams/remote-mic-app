@@ -53,8 +53,11 @@ private enum PermissionVisualState {
 private struct ShortcutEditingTarget: Identifiable {
     let button: RemoteButton
     let trigger: ButtonTrigger
+    let profileBundleIdentifier: String?
 
-    var id: String { "\(button.rawValue)-\(trigger.rawValue)" }
+    var id: String {
+        "\(profileBundleIdentifier ?? "global")-\(button.rawValue)-\(trigger.rawValue)"
+    }
 }
 
 private struct ConfigurationStatus {
@@ -73,6 +76,7 @@ struct SettingsView: View {
 
     @State private var selectedSection: SettingsSection = .connection
     @State private var selectedRemoteButton: RemoteButton = .ok
+    @State private var selectedMappingProfileBundleIdentifier: String?
     @State private var shortcutEditingTarget: ShortcutEditingTarget?
     @State private var bluetoothAuthorization = CBManager.authorization
     @State private var inputMonitoringGranted = HIDRemoteMonitor.isInputMonitoringGranted
@@ -116,13 +120,15 @@ struct SettingsView: View {
                 trigger: target.trigger,
                 currentShortcut: settings.configuredAction(
                     for: target.button,
-                    trigger: target.trigger
+                    trigger: target.trigger,
+                    profileBundleIdentifier: target.profileBundleIdentifier
                 ).shortcut
             ) { shortcut in
                 settings.setShortcut(
                     shortcut,
                     for: target.button,
-                    trigger: target.trigger
+                    trigger: target.trigger,
+                    profileBundleIdentifier: target.profileBundleIdentifier
                 )
             }
         }
@@ -488,8 +494,56 @@ struct SettingsView: View {
                     Button("common.action.restore_defaults") {
                         settings.resetBindings()
                         selectedRemoteButton = .ok
+                        selectedMappingProfileBundleIdentifier = nil
                     }
                     .compatibilityButtonStyle(.standard)
+                }
+            }
+
+            GlassPanel {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("button_mapping.profile.title")
+                            .font(.headline)
+                        Text("button_mapping.profile.help")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    Picker(
+                        localization.text("button_mapping.profile.title"),
+                        selection: $selectedMappingProfileBundleIdentifier
+                    ) {
+                        Text("button_mapping.profile.global")
+                            .tag(Optional<String>.none)
+                        ForEach(
+                            settings.applicationProfiles.values.sorted {
+                                $0.application.displayName.localizedCaseInsensitiveCompare(
+                                    $1.application.displayName
+                                ) == .orderedAscending
+                            }
+                        ) { profile in
+                            Text(profile.application.displayName)
+                                .tag(Optional(profile.application.bundleIdentifier))
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 180)
+                    Button("button_mapping.profile.add") {
+                        guard let application = chooseApplicationTarget() else { return }
+                        settings.addApplicationProfile(application)
+                        selectedMappingProfileBundleIdentifier = application.bundleIdentifier
+                    }
+                    .compatibilityButtonStyle(.standard)
+                    if let selectedMappingProfileBundleIdentifier {
+                        Button("button_mapping.profile.remove", role: .destructive) {
+                            settings.removeApplicationProfile(
+                                bundleIdentifier: selectedMappingProfileBundleIdentifier
+                            )
+                            self.selectedMappingProfileBundleIdentifier = nil
+                        }
+                        .compatibilityButtonStyle(.standard)
+                    }
                 }
             }
 
@@ -551,8 +605,16 @@ struct SettingsView: View {
     @ViewBuilder
     private func mappingRow(_ button: RemoteButton) -> some View {
         let selected = selectedRemoteButton == button
-        let currentAction = settings.action(for: button)
-        let currentShortcut = settings.shortcut(for: button)
+        let configured = settings.configuredAction(
+            for: button,
+            trigger: .singleClick,
+            profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+        )
+        let selectedAction = settings.actionSelection(
+            for: button,
+            trigger: .singleClick,
+            profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+        )
         let installedBundleIdentifiers = PresetApplication.installedBundleIdentifiers
         let content = VStack(spacing: 4) {
             HStack(spacing: 8) {
@@ -568,21 +630,40 @@ struct SettingsView: View {
                 .help(button.displayName(using: localization))
 
                 Picker("", selection: Binding(
-                    get: { currentAction },
+                    get: { selectedAction },
                     set: { action in
-                        settings.setAction(action, for: button)
+                        settings.setAction(
+                            action,
+                            for: button,
+                            trigger: .singleClick,
+                            profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                        )
                         selectedRemoteButton = button
                         if action == .customShortcut {
                             shortcutEditingTarget = ShortcutEditingTarget(
                                 button: button,
-                                trigger: .singleClick
+                                trigger: .singleClick,
+                                profileBundleIdentifier: selectedMappingProfileBundleIdentifier
                             )
                         }
                     }
                 )) {
+                    if selectedMappingProfileBundleIdentifier != nil {
+                        Text(
+                            String(
+                                format: localization.text("button_mapping.profile.use_global_format"),
+                                locale: localization.locale,
+                                arguments: [settings.configuredAction(
+                                    for: button,
+                                    trigger: .singleClick
+                                ).action.displayName(using: localization)]
+                            )
+                        )
+                        .tag(Optional<ButtonAction>.none)
+                    }
                     ForEach(ButtonAction.pickerActions(
                         installedBundleIdentifiers: installedBundleIdentifiers,
-                        current: currentAction
+                        current: configured.action
                     )) { action in
                         let unavailable = action.presetApplication.map {
                             !installedBundleIdentifiers.contains($0.bundleIdentifier)
@@ -591,41 +672,19 @@ struct SettingsView: View {
                             action.displayName(using: localization) +
                                 (unavailable ? localization.text("common.suffix.not_installed") : "")
                         )
-                        .tag(action)
+                        .tag(Optional(action))
                     }
                 }
                 .labelsHidden()
                 .frame(width: 112)
             }
 
-            if currentAction == .customShortcut {
-                Button {
-                    selectedRemoteButton = button
-                    shortcutEditingTarget = ShortcutEditingTarget(
-                        button: button,
-                        trigger: .singleClick
-                    )
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "keyboard")
-                        Text(
-                            currentShortcut?.displayName(using: localization) ??
-                                localization.text("shortcut.action.record")
-                        )
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "pencil")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(currentShortcut == nil ? Color.orange : Color.primary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-                .help(localization.text("shortcut.record.help"))
-            }
+            actionConfigurationDetail(
+                configured,
+                button: button,
+                trigger: .singleClick,
+                fillsWidth: true
+            )
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -657,7 +716,10 @@ struct SettingsView: View {
                 )
                     .font(.caption.weight(.semibold))
                 Spacer()
-                if settings.hasSecondaryAction(for: button) {
+                if settings.hasSecondaryAction(
+                    for: button,
+                    frontmostBundleIdentifier: selectedMappingProfileBundleIdentifier
+                ) {
                     Text("trigger.hold_repeat_disabled")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.orange)
@@ -677,7 +739,16 @@ struct SettingsView: View {
         _ button: RemoteButton,
         trigger: ButtonTrigger
     ) -> some View {
-        let configured = settings.configuredAction(for: button, trigger: trigger)
+        let configured = settings.configuredAction(
+            for: button,
+            trigger: trigger,
+            profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+        )
+        let selectedAction = settings.actionSelection(
+            for: button,
+            trigger: trigger,
+            profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+        )
         let installedBundleIdentifiers = PresetApplication.installedBundleIdentifiers
         return HStack(spacing: 8) {
             Text(trigger.displayName(using: localization))
@@ -685,17 +756,36 @@ struct SettingsView: View {
                 .frame(width: 38, alignment: .leading)
 
             Picker("", selection: Binding(
-                get: { configured.action },
+                get: { selectedAction },
                 set: { action in
-                    settings.setAction(action, for: button, trigger: trigger)
+                    settings.setAction(
+                        action,
+                        for: button,
+                        trigger: trigger,
+                        profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                    )
                     if action == .customShortcut {
                         shortcutEditingTarget = ShortcutEditingTarget(
                             button: button,
-                            trigger: trigger
+                            trigger: trigger,
+                            profileBundleIdentifier: selectedMappingProfileBundleIdentifier
                         )
                     }
                 }
             )) {
+                if selectedMappingProfileBundleIdentifier != nil {
+                    Text(
+                        String(
+                            format: localization.text("button_mapping.profile.use_global_format"),
+                            locale: localization.locale,
+                            arguments: [settings.configuredAction(
+                                for: button,
+                                trigger: trigger
+                            ).action.displayName(using: localization)]
+                        )
+                    )
+                    .tag(Optional<ButtonAction>.none)
+                }
                 ForEach(ButtonAction.pickerActions(
                     installedBundleIdentifiers: installedBundleIdentifiers,
                     current: configured.action
@@ -707,38 +797,128 @@ struct SettingsView: View {
                         action.displayName(using: localization) +
                             (unavailable ? localization.text("common.suffix.not_installed") : "")
                     )
-                    .tag(action)
+                    .tag(Optional(action))
                 }
             }
             .labelsHidden()
             .frame(width: 150)
 
-            if configured.action == .customShortcut {
-                Button {
-                    shortcutEditingTarget = ShortcutEditingTarget(
-                        button: button,
-                        trigger: trigger
-                    )
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(
-                            configured.shortcut?.displayName(using: localization) ??
-                                localization.text("shortcut.action.click_to_record")
-                        )
-                            .lineLimit(1)
-                        Image(systemName: "pencil")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(configured.shortcut == nil ? Color.orange : Color.primary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-            }
+            actionConfigurationDetail(
+                configured,
+                button: button,
+                trigger: trigger,
+                fillsWidth: false
+            )
 
             Spacer(minLength: 0)
         }
+    }
+
+    @ViewBuilder
+    private func actionConfigurationDetail(
+        _ configured: ConfiguredButtonAction,
+        button: RemoteButton,
+        trigger: ButtonTrigger,
+        fillsWidth: Bool
+    ) -> some View {
+        if configured.action == .customShortcut {
+            Button {
+                if selectedMappingProfileBundleIdentifier != nil,
+                   settings.actionSelection(
+                       for: button,
+                       trigger: trigger,
+                       profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                   ) == nil
+                {
+                    settings.setAction(
+                        .customShortcut,
+                        for: button,
+                        trigger: trigger,
+                        profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                    )
+                }
+                shortcutEditingTarget = ShortcutEditingTarget(
+                    button: button,
+                    trigger: trigger,
+                    profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                )
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "keyboard")
+                    Text(
+                        configured.shortcut?.displayName(using: localization) ??
+                            localization.text("shortcut.action.record")
+                    )
+                    .lineLimit(1)
+                    if fillsWidth { Spacer(minLength: 4) }
+                    Image(systemName: "pencil")
+                }
+                .font(.caption)
+                .foregroundStyle(configured.shortcut == nil ? Color.orange : Color.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(localization.text("shortcut.record.help"))
+        } else if configured.action == .openApplication {
+            Button {
+                if selectedMappingProfileBundleIdentifier != nil,
+                   settings.actionSelection(
+                       for: button,
+                       trigger: trigger,
+                       profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                   ) == nil
+                {
+                    settings.setAction(
+                        .openApplication,
+                        for: button,
+                        trigger: trigger,
+                        profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                    )
+                }
+                guard let application = chooseApplicationTarget() else { return }
+                settings.setApplication(
+                    application,
+                    for: button,
+                    trigger: trigger,
+                    profileBundleIdentifier: selectedMappingProfileBundleIdentifier
+                )
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "app")
+                    Text(
+                        configured.application?.displayName ??
+                            localization.text("button_mapping.application.choose")
+                    )
+                    .lineLimit(1)
+                    if fillsWidth { Spacer(minLength: 4) }
+                    Image(systemName: "folder")
+                }
+                .font(.caption)
+                .foregroundStyle(configured.application == nil ? Color.orange : Color.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(localization.text("button_mapping.application.help"))
+        }
+    }
+
+    private func chooseApplicationTarget() -> CustomApplicationTarget? {
+        let panel = NSOpenPanel()
+        panel.title = localization.text("button_mapping.application.picker_title")
+        panel.prompt = localization.text("button_mapping.application.picker_prompt")
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return CustomApplicationTarget(applicationURL: url)
     }
 
     private var permissionsPage: some View {

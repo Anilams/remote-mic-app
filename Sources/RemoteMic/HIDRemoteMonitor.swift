@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import IOKit.hid
 import IOKit.hidsystem
@@ -41,6 +42,7 @@ private func hidInputReport(
 
 final class HIDRemoteMonitor {
     private let settings: AppSettings
+    private let frontmostBundleIdentifier: () -> String?
     private let eventSuppressor = KeyboardEventSuppressor()
     private var manager: IOHIDManager?
     private var activeDevice: IOHIDDevice?
@@ -57,8 +59,14 @@ final class HIDRemoteMonitor {
     var onActiveButtons: ((Set<RemoteButton>) -> Void)?
     var onButtonPressed: ((RemoteButton) -> Void)?
 
-    init(settings: AppSettings) {
+    init(
+        settings: AppSettings,
+        frontmostBundleIdentifier: @escaping () -> String? = {
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        }
+    ) {
         self.settings = settings
+        self.frontmostBundleIdentifier = frontmostBundleIdentifier
     }
 
     static var inputMonitoringAccess: IOHIDAccessType {
@@ -260,18 +268,21 @@ final class HIDRemoteMonitor {
 
         for usage in pressed.sorted() {
             guard let button = RemoteButton.usageMap[usage] else { continue }
+            let activeProfile = frontmostBundleIdentifier()
             onButtonPressed?(button)
             if !activeDeviceIsSeized {
                 eventSuppressor.arm(button: button, edge: .down)
             }
 
-            let recognizesDoubleClick = settings.configuredAction(
+            let recognizesDoubleClick = settings.effectiveConfiguredAction(
                 for: button,
-                trigger: .doubleClick
+                trigger: .doubleClick,
+                frontmostBundleIdentifier: activeProfile
             ).action != .disabled
-            let recognizesLongPress = settings.configuredAction(
+            let recognizesLongPress = settings.effectiveConfiguredAction(
                 for: button,
-                trigger: .longPress
+                trigger: .longPress,
+                frontmostBundleIdentifier: activeProfile
             ).action != .disabled
             if recognizesDoubleClick || recognizesLongPress || gestureRecognizer.isTracking(button) {
                 let commands = gestureRecognizer.press(
@@ -282,10 +293,16 @@ final class HIDRemoteMonitor {
                 guard processGestureCommands(commands) else { return }
             } else {
                 guard performConfiguredAction(for: button, trigger: .singleClick) else { return }
+                let configured = settings.effectiveConfiguredAction(
+                    for: button,
+                    trigger: .singleClick,
+                    frontmostBundleIdentifier: activeProfile
+                )
                 startRepeatIfNeeded(
                     usage: usage,
                     button: button,
-                    action: settings.action(for: button)
+                    configured: configured,
+                    profileBundleIdentifier: activeProfile
                 )
             }
         }
@@ -304,16 +321,20 @@ final class HIDRemoteMonitor {
     private func startRepeatIfNeeded(
         usage: UInt16,
         button: RemoteButton,
-        action: ButtonAction
+        configured: ConfiguredButtonAction,
+        profileBundleIdentifier: String?
     ) {
         let repeatable: Set<RemoteButton> = [
             .up, .down, .left, .right, .back, .volumeUp, .volumeDown,
         ]
         guard
             repeatable.contains(button),
-            !settings.hasSecondaryAction(for: button),
-            action != .disabled,
-            action.allowsRepeat
+            !settings.hasSecondaryAction(
+                for: button,
+                frontmostBundleIdentifier: profileBundleIdentifier
+            ),
+            configured.action != .disabled,
+            configured.action.allowsRepeat
         else { return }
 
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -321,7 +342,10 @@ final class HIDRemoteMonitor {
         timer.schedule(deadline: .now() + .milliseconds(350), repeating: interval)
         timer.setEventHandler { [weak self] in
             guard let self, self.activeUsages.contains(usage) else { return }
-            if self.settings.hasSecondaryAction(for: button) {
+            if self.settings.hasSecondaryAction(
+                for: button,
+                frontmostBundleIdentifier: profileBundleIdentifier
+            ) {
                 self.repeatTimers.removeValue(forKey: usage)?.cancel()
                 return
             }
@@ -332,7 +356,11 @@ final class HIDRemoteMonitor {
             if !self.activeDeviceIsSeized {
                 self.eventSuppressor.arm(button: button, edge: .down)
             }
-            if !KeyboardInjector.send(action, shortcut: self.settings.shortcut(for: button)) {
+            if !KeyboardInjector.send(
+                configured.action,
+                shortcut: configured.shortcut,
+                customApplication: configured.application
+            ) {
                 self.releaseForRevokedPermissions()
             }
         }
@@ -394,14 +422,24 @@ final class HIDRemoteMonitor {
             releaseForRevokedPermissions()
             return false
         }
-        let configured = settings.configuredAction(for: button, trigger: trigger)
-        guard KeyboardInjector.send(configured.action, shortcut: configured.shortcut) else {
+        let activeProfile = frontmostBundleIdentifier()
+        let configured = settings.effectiveConfiguredAction(
+            for: button,
+            trigger: trigger,
+            frontmostBundleIdentifier: activeProfile
+        )
+        guard KeyboardInjector.send(
+            configured.action,
+            shortcut: configured.shortcut,
+            customApplication: configured.application
+        ) else {
             stop()
             updateStatus(LocalizedMessage("button_mapping.permission.accessibility_expired"))
             return false
         }
         AppLogger.shared.write(
-            "HID BUTTON button=\(button.rawValue) trigger=\(trigger.rawValue) action=\(configured.action.rawValue)"
+            "HID BUTTON button=\(button.rawValue) trigger=\(trigger.rawValue) " +
+                "action=\(configured.action.rawValue) profile=\(activeProfile ?? "global")"
         )
         return true
     }

@@ -13,7 +13,9 @@ private struct PersonalizedConfiguration: Codable {
     let customMappingEnabled: Bool
     let buttonBindings: [String: ButtonAction]
     let buttonShortcuts: [String: CustomKeyboardShortcut]
+    let buttonApplications: [String: CustomApplicationTarget]?
     let secondaryButtonBindings: [String: [String: ConfiguredButtonAction]]
+    let applicationProfiles: [String: ApplicationButtonProfile]?
     let applicationLanguage: AppLanguage
     let showDockIcon: Bool
     let openMainWindowAtLaunch: Bool?
@@ -28,7 +30,9 @@ final class AppSettings: ObservableObject {
         static let legacyExclusiveHID = "exclusiveHID"
         static let buttonBindings = "buttonBindings"
         static let buttonShortcuts = "buttonShortcuts"
+        static let buttonApplications = "buttonApplications"
         static let secondaryButtonBindings = "secondaryButtonBindings"
+        static let applicationProfiles = "applicationProfiles"
         static let peripheralIdentifier = "peripheralIdentifier"
         static let applicationLanguage = "applicationLanguage"
         static let showDockIcon = "showDockIcon"
@@ -62,8 +66,16 @@ final class AppSettings: ObservableObject {
         didSet { saveShortcuts() }
     }
 
+    @Published var buttonApplications: [RemoteButton: CustomApplicationTarget] {
+        didSet { saveApplications() }
+    }
+
     @Published var secondaryButtonBindings: [RemoteButton: [ButtonTrigger: ConfiguredButtonAction]] {
         didSet { saveSecondaryBindings() }
+    }
+
+    @Published var applicationProfiles: [String: ApplicationButtonProfile] {
+        didSet { saveApplicationProfiles() }
     }
 
     @Published var applicationLanguage: AppLanguage {
@@ -150,6 +162,18 @@ final class AppSettings: ObservableObject {
         }
 
         if
+            let data = defaults.data(forKey: Keys.buttonApplications),
+            let decoded = try? JSONDecoder().decode([String: CustomApplicationTarget].self, from: data)
+        {
+            buttonApplications = Dictionary(uniqueKeysWithValues: decoded.compactMap { key, value in
+                guard value.isValid, let button = RemoteButton(rawValue: key) else { return nil }
+                return (button, value)
+            })
+        } else {
+            buttonApplications = [:]
+        }
+
+        if
             let data = defaults.data(forKey: Keys.secondaryButtonBindings),
             let decoded = try? JSONDecoder().decode(
                 [String: [String: ConfiguredButtonAction]].self,
@@ -165,6 +189,20 @@ final class AppSettings: ObservableObject {
             })
         } else {
             secondaryButtonBindings = [:]
+        }
+
+        if
+            let data = defaults.data(forKey: Keys.applicationProfiles),
+            let decoded = try? JSONDecoder().decode([String: ApplicationButtonProfile].self, from: data)
+        {
+            applicationProfiles = Dictionary(uniqueKeysWithValues: decoded.compactMap { key, profile in
+                guard profile.application.isValid,
+                      key == profile.application.bundleIdentifier
+                else { return nil }
+                return (key, profile)
+            })
+        } else {
+            applicationProfiles = [:]
         }
 
         applicationLanguage = AppLanguage(
@@ -194,6 +232,8 @@ final class AppSettings: ObservableObject {
 
     func setAction(_ action: ButtonAction, for button: RemoteButton) {
         buttonBindings[button] = action
+        if action != .customShortcut { buttonShortcuts[button] = nil }
+        if action != .openApplication { buttonApplications[button] = nil }
     }
 
     func shortcut(for button: RemoteButton) -> CustomKeyboardShortcut? {
@@ -204,6 +244,14 @@ final class AppSettings: ObservableObject {
         buttonShortcuts[button] = shortcut
     }
 
+    func application(for button: RemoteButton) -> CustomApplicationTarget? {
+        buttonApplications[button]
+    }
+
+    func setApplication(_ application: CustomApplicationTarget?, for button: RemoteButton) {
+        buttonApplications[button] = application
+    }
+
     func configuredAction(
         for button: RemoteButton,
         trigger: ButtonTrigger
@@ -211,7 +259,8 @@ final class AppSettings: ObservableObject {
         if trigger == .singleClick {
             return ConfiguredButtonAction(
                 action: action(for: button),
-                shortcut: shortcut(for: button)
+                shortcut: shortcut(for: button),
+                application: application(for: button)
             )
         }
         return secondaryButtonBindings[button]?[trigger] ?? .disabled
@@ -220,7 +269,6 @@ final class AppSettings: ObservableObject {
     func setAction(_ action: ButtonAction, for button: RemoteButton, trigger: ButtonTrigger) {
         guard trigger != .singleClick else {
             setAction(action, for: button)
-            if action != .customShortcut { setShortcut(nil, for: button) }
             return
         }
 
@@ -229,7 +277,12 @@ final class AppSettings: ObservableObject {
             bindings.removeValue(forKey: trigger)
         } else {
             let shortcut = action == .customShortcut ? bindings[trigger]?.shortcut : nil
-            bindings[trigger] = ConfiguredButtonAction(action: action, shortcut: shortcut)
+            let application = action == .openApplication ? bindings[trigger]?.application : nil
+            bindings[trigger] = ConfiguredButtonAction(
+                action: action,
+                shortcut: shortcut,
+                application: application
+            )
         }
         secondaryButtonBindings[button] = bindings.isEmpty ? nil : bindings
     }
@@ -251,16 +304,223 @@ final class AppSettings: ObservableObject {
         secondaryButtonBindings[button] = bindings
     }
 
-    func hasSecondaryAction(for button: RemoteButton) -> Bool {
+    func setApplication(
+        _ application: CustomApplicationTarget?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger
+    ) {
+        guard trigger != .singleClick else {
+            setApplication(application, for: button)
+            return
+        }
+        guard var bindings = secondaryButtonBindings[button], var binding = bindings[trigger] else {
+            return
+        }
+        binding.application = application
+        bindings[trigger] = binding
+        secondaryButtonBindings[button] = bindings
+    }
+
+    func addApplicationProfile(_ application: CustomApplicationTarget) {
+        guard application.isValid else { return }
+        if var existing = applicationProfiles[application.bundleIdentifier] {
+            existing.application = application
+            applicationProfiles[application.bundleIdentifier] = existing
+        } else {
+            applicationProfiles[application.bundleIdentifier] = ApplicationButtonProfile(
+                application: application
+            )
+        }
+    }
+
+    func removeApplicationProfile(bundleIdentifier: String) {
+        applicationProfiles.removeValue(forKey: bundleIdentifier)
+    }
+
+    func actionOverride(
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String
+    ) -> ConfiguredButtonAction? {
+        applicationProfiles[profileBundleIdentifier]?.actionOverride(
+            for: button,
+            trigger: trigger
+        )
+    }
+
+    func setActionOverride(
+        _ action: ButtonAction?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String
+    ) {
+        guard var profile = applicationProfiles[profileBundleIdentifier] else { return }
+        if let action {
+            let existing = profile.actionOverride(for: button, trigger: trigger) ??
+                configuredAction(for: button, trigger: trigger)
+            profile.setActionOverride(
+                ConfiguredButtonAction(
+                    action: action,
+                    shortcut: action == .customShortcut ? existing.shortcut : nil,
+                    application: action == .openApplication ? existing.application : nil
+                ),
+                for: button,
+                trigger: trigger
+            )
+        } else {
+            profile.setActionOverride(nil, for: button, trigger: trigger)
+        }
+        applicationProfiles[profileBundleIdentifier] = profile
+    }
+
+    func setShortcutOverride(
+        _ shortcut: CustomKeyboardShortcut?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String
+    ) {
+        guard var profile = applicationProfiles[profileBundleIdentifier],
+              var configured = profile.actionOverride(for: button, trigger: trigger)
+        else { return }
+        configured.shortcut = shortcut
+        profile.setActionOverride(configured, for: button, trigger: trigger)
+        applicationProfiles[profileBundleIdentifier] = profile
+    }
+
+    func setApplicationOverride(
+        _ application: CustomApplicationTarget?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String
+    ) {
+        guard var profile = applicationProfiles[profileBundleIdentifier],
+              var configured = profile.actionOverride(for: button, trigger: trigger)
+        else { return }
+        configured.application = application
+        profile.setActionOverride(configured, for: button, trigger: trigger)
+        applicationProfiles[profileBundleIdentifier] = profile
+    }
+
+    func effectiveConfiguredAction(
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        frontmostBundleIdentifier: String?
+    ) -> ConfiguredButtonAction {
+        if let frontmostBundleIdentifier,
+           let configured = actionOverride(
+               for: button,
+               trigger: trigger,
+               profileBundleIdentifier: frontmostBundleIdentifier
+           )
+        {
+            return configured
+        }
+        return configuredAction(for: button, trigger: trigger)
+    }
+
+    func configuredAction(
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String?
+    ) -> ConfiguredButtonAction {
+        guard let profileBundleIdentifier else {
+            return configuredAction(for: button, trigger: trigger)
+        }
+        return actionOverride(
+            for: button,
+            trigger: trigger,
+            profileBundleIdentifier: profileBundleIdentifier
+        ) ?? configuredAction(for: button, trigger: trigger)
+    }
+
+    func actionSelection(
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String?
+    ) -> ButtonAction? {
+        guard let profileBundleIdentifier else {
+            return configuredAction(for: button, trigger: trigger).action
+        }
+        return actionOverride(
+            for: button,
+            trigger: trigger,
+            profileBundleIdentifier: profileBundleIdentifier
+        )?.action
+    }
+
+    func setAction(
+        _ action: ButtonAction?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String?
+    ) {
+        if let profileBundleIdentifier {
+            setActionOverride(
+                action,
+                for: button,
+                trigger: trigger,
+                profileBundleIdentifier: profileBundleIdentifier
+            )
+        } else if let action {
+            setAction(action, for: button, trigger: trigger)
+        }
+    }
+
+    func setShortcut(
+        _ shortcut: CustomKeyboardShortcut?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String?
+    ) {
+        if let profileBundleIdentifier {
+            setShortcutOverride(
+                shortcut,
+                for: button,
+                trigger: trigger,
+                profileBundleIdentifier: profileBundleIdentifier
+            )
+        } else {
+            setShortcut(shortcut, for: button, trigger: trigger)
+        }
+    }
+
+    func setApplication(
+        _ application: CustomApplicationTarget?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger,
+        profileBundleIdentifier: String?
+    ) {
+        if let profileBundleIdentifier {
+            setApplicationOverride(
+                application,
+                for: button,
+                trigger: trigger,
+                profileBundleIdentifier: profileBundleIdentifier
+            )
+        } else {
+            setApplication(application, for: button, trigger: trigger)
+        }
+    }
+
+    func hasSecondaryAction(
+        for button: RemoteButton,
+        frontmostBundleIdentifier: String? = nil
+    ) -> Bool {
         [.doubleClick, .longPress].contains { trigger in
-            configuredAction(for: button, trigger: trigger).action != .disabled
+            effectiveConfiguredAction(
+                for: button,
+                trigger: trigger,
+                frontmostBundleIdentifier: frontmostBundleIdentifier
+            ).action != .disabled
         }
     }
 
     func resetBindings() {
         buttonBindings = Self.defaultBindings
         buttonShortcuts = [:]
+        buttonApplications = [:]
         secondaryButtonBindings = [:]
+        applicationProfiles = [:]
     }
 
     func recordButtonPress() {
@@ -314,6 +574,9 @@ final class AppSettings: ObservableObject {
             buttonShortcuts: Dictionary(
                 uniqueKeysWithValues: buttonShortcuts.map { ($0.key.rawValue, $0.value) }
             ),
+            buttonApplications: Dictionary(
+                uniqueKeysWithValues: buttonApplications.map { ($0.key.rawValue, $0.value) }
+            ),
             secondaryButtonBindings: Dictionary(
                 uniqueKeysWithValues: secondaryButtonBindings.map { button, bindings in
                     (
@@ -322,6 +585,7 @@ final class AppSettings: ObservableObject {
                     )
                 }
             ),
+            applicationProfiles: applicationProfiles,
             applicationLanguage: applicationLanguage,
             showDockIcon: showDockIcon,
             openMainWindowAtLaunch: openMainWindowAtLaunch,
@@ -351,6 +615,12 @@ final class AppSettings: ObservableObject {
                 RemoteButton(rawValue: key).map { ($0, value) }
             }
         )
+        let importedApplications: [RemoteButton: CustomApplicationTarget] = Dictionary(
+            uniqueKeysWithValues: (configuration.buttonApplications ?? [:]).compactMap { key, value in
+                guard value.isValid, let button = RemoteButton(rawValue: key) else { return nil }
+                return (button, value)
+            }
+        )
         let importedSecondaryBindings: [RemoteButton: [ButtonTrigger: ConfiguredButtonAction]] =
             Dictionary(
                 uniqueKeysWithValues: configuration.secondaryButtonBindings.compactMap { buttonKey, bindings in
@@ -363,13 +633,23 @@ final class AppSettings: ObservableObject {
                     return parsed.isEmpty ? nil : (button, parsed)
                 }
             )
+        let importedProfiles: [String: ApplicationButtonProfile] = Dictionary(
+            uniqueKeysWithValues: (configuration.applicationProfiles ?? [:]).compactMap { key, profile in
+                guard profile.application.isValid,
+                      key == profile.application.bundleIdentifier
+                else { return nil }
+                return (key, profile)
+            }
+        )
 
         gainDB = configuration.gainDB
         selectedAudioDeviceUID = configuration.selectedAudioDeviceUID
         customMappingEnabled = configuration.customMappingEnabled
         buttonBindings = Self.defaultBindings.merging(importedBindings) { _, imported in imported }
         buttonShortcuts = importedShortcuts
+        buttonApplications = importedApplications
         secondaryButtonBindings = importedSecondaryBindings
+        applicationProfiles = importedProfiles
         applicationLanguage = configuration.applicationLanguage
         showDockIcon = configuration.showDockIcon
         if let openMainWindowAtLaunch = configuration.openMainWindowAtLaunch {
@@ -394,6 +674,15 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    private func saveApplications() {
+        let raw = Dictionary(
+            uniqueKeysWithValues: buttonApplications.map { ($0.key.rawValue, $0.value) }
+        )
+        if let data = try? JSONEncoder().encode(raw) {
+            defaults.set(data, forKey: Keys.buttonApplications)
+        }
+    }
+
     private func saveSecondaryBindings() {
         let raw = Dictionary(uniqueKeysWithValues: secondaryButtonBindings.map { button, bindings in
             (
@@ -403,6 +692,12 @@ final class AppSettings: ObservableObject {
         })
         if let data = try? JSONEncoder().encode(raw) {
             defaults.set(data, forKey: Keys.secondaryButtonBindings)
+        }
+    }
+
+    private func saveApplicationProfiles() {
+        if let data = try? JSONEncoder().encode(applicationProfiles) {
+            defaults.set(data, forKey: Keys.applicationProfiles)
         }
     }
 

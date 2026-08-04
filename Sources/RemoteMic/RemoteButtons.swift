@@ -253,8 +253,90 @@ enum ButtonTrigger: String, CaseIterable, Codable, Identifiable {
 struct ConfiguredButtonAction: Codable, Equatable {
     var action: ButtonAction
     var shortcut: CustomKeyboardShortcut?
+    var application: CustomApplicationTarget?
 
-    static let disabled = ConfiguredButtonAction(action: .disabled, shortcut: nil)
+    init(
+        action: ButtonAction,
+        shortcut: CustomKeyboardShortcut? = nil,
+        application: CustomApplicationTarget? = nil
+    ) {
+        self.action = action
+        self.shortcut = shortcut
+        self.application = application
+    }
+
+    static let disabled = ConfiguredButtonAction(action: .disabled)
+}
+
+struct CustomApplicationTarget: Codable, Equatable, Hashable, Identifiable {
+    let bundleIdentifier: String
+    let displayName: String
+
+    var id: String { bundleIdentifier }
+
+    init(bundleIdentifier: String, displayName: String) {
+        self.bundleIdentifier = bundleIdentifier
+        self.displayName = displayName
+    }
+
+    init?(applicationURL: URL) {
+        guard
+            let bundle = Bundle(url: applicationURL),
+            let bundleIdentifier = bundle.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !bundleIdentifier.isEmpty
+        else { return nil }
+        let displayName = (
+            bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        ) ?? (
+            bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+        ) ?? applicationURL.deletingPathExtension().lastPathComponent
+        self.init(bundleIdentifier: bundleIdentifier, displayName: displayName)
+    }
+
+    var isValid: Bool {
+        !bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+struct ApplicationButtonProfile: Codable, Equatable, Identifiable {
+    var application: CustomApplicationTarget
+    private(set) var overrides: [String: [String: ConfiguredButtonAction]]
+
+    var id: String { application.bundleIdentifier }
+
+    init(
+        application: CustomApplicationTarget,
+        overrides: [String: [String: ConfiguredButtonAction]] = [:]
+    ) {
+        self.application = application
+        self.overrides = overrides
+    }
+
+    func actionOverride(
+        for button: RemoteButton,
+        trigger: ButtonTrigger
+    ) -> ConfiguredButtonAction? {
+        overrides[button.rawValue]?[trigger.rawValue]
+    }
+
+    mutating func setActionOverride(
+        _ configured: ConfiguredButtonAction?,
+        for button: RemoteButton,
+        trigger: ButtonTrigger
+    ) {
+        var buttonOverrides = overrides[button.rawValue] ?? [:]
+        if let configured {
+            buttonOverrides[trigger.rawValue] = configured
+        } else {
+            buttonOverrides.removeValue(forKey: trigger.rawValue)
+        }
+        if buttonOverrides.isEmpty {
+            overrides.removeValue(forKey: button.rawValue)
+        } else {
+            overrides[button.rawValue] = buttonOverrides
+        }
+    }
 }
 
 enum ApplicationFocusStrategy: Equatable {
@@ -343,13 +425,22 @@ enum ButtonAction: String, CaseIterable, Codable, Identifiable {
     case arrowRight
     case deleteBackward
     case showDesktop
+    case missionControl
+    case appExpose
+    case previousSpace
+    case nextSpace
+    case launchpad
+    case lockScreen
     case contextMenu
     case appSwitcher
     case volumeUp
     case volumeDown
     case volumeMute
     case playPause
+    case previousTrack
+    case nextTrack
     case customShortcut
+    case openApplication
     case openRemoteMic
     case openCodex
     case openClaude
@@ -377,13 +468,22 @@ enum ButtonAction: String, CaseIterable, Codable, Identifiable {
         case .arrowRight: return localization.text("action.arrow_right")
         case .deleteBackward: return localization.text("action.delete_backspace")
         case .showDesktop: return localization.text("action.show_desktop")
+        case .missionControl: return localization.text("action.mission_control")
+        case .appExpose: return localization.text("action.app_expose")
+        case .previousSpace: return localization.text("action.previous_space")
+        case .nextSpace: return localization.text("action.next_space")
+        case .launchpad: return localization.text("action.launchpad")
+        case .lockScreen: return localization.text("action.lock_screen")
         case .contextMenu: return localization.text("action.context_menu")
         case .appSwitcher: return "Command-Tab"
         case .volumeUp: return localization.text("action.system_volume_up")
         case .volumeDown: return localization.text("action.system_volume_down")
         case .volumeMute: return localization.text("action.system_mute")
         case .playPause: return localization.text("action.play_pause")
+        case .previousTrack: return localization.text("action.previous_track")
+        case .nextTrack: return localization.text("action.next_track")
         case .customShortcut: return localization.text("action.custom_shortcut")
+        case .openApplication: return localization.text("action.open_application")
         case .openRemoteMic: return localization.text("action.open_remote_mic")
         case .openCodex: return localization.text("action.open_codex")
         case .openClaude: return localization.text("action.open_claude")
@@ -420,7 +520,7 @@ enum ButtonAction: String, CaseIterable, Codable, Identifiable {
     }
 
     var allowsRepeat: Bool {
-        presetApplication == nil
+        presetApplication == nil && self != .openApplication
     }
 
     static func pickerActions(

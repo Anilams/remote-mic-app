@@ -50,6 +50,10 @@
   - 正式发布状态不能替代真机证据；完成后应把系统版本、硬件、安装方式和结果写入 [macOS 14 支持评估](Research/MacOS14Support/README.md)。
 - [x] ~~自动聚焦输入框~~（已完成：打开 Codex、Claude、cmux 后自动聚焦其输入区域）
 - [x] ~~配置导入导出~~（已完成：支持版本化 JSON 导入导出全部个性化设置；本地使用统计不随配置迁移）
+- [x] ~~完成任意 App、系统/媒体动作和按前台 App 自动切换配置~~
+  - 动作编辑器支持选择任意已安装 App，并新增 Mission Control、App Exposé、上一个/下一个桌面、Launchpad、锁屏、上一首和下一首。
+  - 全局配置作为默认值；App Profile 按前台应用 Bundle Identifier 自动生效，只保存明确覆盖项并实时回退全局配置。实体遥控器与手机遥控器共用同一解析逻辑。
+  - 旧版按键、快捷键、双击/长按与版本 1 JSON 导入导出保持兼容；已通过 94 项 Swift Testing、35 项 Self Test、Release App 构建、临时目录去除 iCloud 元数据后的结构/深度签名验证，以及 App Profile 页面和应用选择器运行态验收。
 - [ ] 完成 Capslox 等改键工具与实体遥控器语音键的真机共存验收
   - 代码已移除 RC003 的 `UserKeyMapping` 写入与恢复，实体遥控器和手机统一使用软件 Fn；语音键松开后最多排空 0.75 秒音频再释放，蓝牙断线和 App 退出会兜底释放。
   - HID 监听现在独立于普通自定义按键开关运行：只在收到 RC003 usage `0x3E` 后短时抑制对应 F5 Down/Up，不会全局吞掉 Mac 键盘 F5，也不会修改 Capslox、Karabiner-Elements 或其他软件的映射。

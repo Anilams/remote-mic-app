@@ -66,7 +66,9 @@ If Doubao Input Method cannot see an ordinary virtual microphone, install **MiRe
 
 Open **Button Mapping** and enable custom mapping to change direction, OK, Back, Home, Menu, TV, Power, and volume buttons.
 
-Each ordinary button supports a single-click action and optional double-click and long-press actions. Available actions include keyboard input, system volume, playback control, launching installed apps, and recording any custom keyboard shortcut.
+Each ordinary button supports a single-click action and optional double-click and long-press actions. Available actions include keyboard input, Mission Control, App Exposé, desktop switching, screen lock, system volume, play/pause, previous/next track, launching any installed app, and recording any custom keyboard shortcut.
+
+The Global profile applies everywhere. Use **Add App Profile…** to select Warp or any other app and override only the buttons that should behave differently there; every unmodified button falls back to Global. The active profile follows the frontmost app's bundle identifier automatically.
 
 - Without double-click or long-press configuration, single-click keeps its immediate response and hold-to-repeat behavior.
 - A double-click waits about 0.3 seconds so the app can distinguish a single click.

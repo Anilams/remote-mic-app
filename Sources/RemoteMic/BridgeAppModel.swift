@@ -747,13 +747,23 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
             _ = KeyboardInjector.requestAccessibilityAccess()
             return false
         }
-        let action = settings.action(for: button)
-        guard KeyboardInjector.send(action, shortcut: settings.shortcut(for: button)) else {
+        let profileBundleIdentifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let configured = settings.effectiveConfiguredAction(
+            for: button,
+            trigger: .singleClick,
+            frontmostBundleIdentifier: profileBundleIdentifier
+        )
+        guard KeyboardInjector.send(
+            configured.action,
+            shortcut: configured.shortcut,
+            customApplication: configured.application
+        ) else {
             return false
         }
         settings.recordButtonPress()
         AppLogger.shared.write(
-            "PHONE REMOTE button=\(button.rawValue) action=\(action.rawValue)"
+            "PHONE REMOTE button=\(button.rawValue) action=\(configured.action.rawValue) " +
+                "profile=\(profileBundleIdentifier ?? "global")"
         )
         return true
     }
