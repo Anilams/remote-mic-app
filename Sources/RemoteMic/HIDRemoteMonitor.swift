@@ -58,6 +58,7 @@ final class HIDRemoteMonitor {
     var onStatus: ((LocalizedMessage) -> Void)?
     var onActiveButtons: ((Set<RemoteButton>) -> Void)?
     var onButtonPressed: ((RemoteButton) -> Void)?
+    var onVoiceButtonEdge: ((RemoteEventEdge) -> Void)?
 
     init(
         settings: AppSettings,
@@ -156,6 +157,7 @@ final class HIDRemoteMonitor {
         repeatTimers.values.forEach { $0.cancel() }
         repeatTimers.removeAll()
         resetGestureRecognition()
+        releaseVoiceButtonIfNeeded()
         activeUsages.removeAll()
         onActiveButtons?([])
         eventSuppressor.stop()
@@ -228,6 +230,7 @@ final class HIDRemoteMonitor {
         IOHIDDeviceClose(activeDevice, IOOptionBits(kIOHIDOptionsTypeNone))
         self.activeDevice = nil
         activeDeviceIsSeized = false
+        releaseVoiceButtonIfNeeded()
         activeUsages.removeAll()
         onActiveButtons?([])
         repeatTimers.values.forEach { $0.cancel() }
@@ -261,6 +264,15 @@ final class HIDRemoteMonitor {
             }), let event = RemoteVoiceKey.suppressionEvent(forHIDUsage: usage) {
                 eventSuppressor.arm(event: event, edge: .up)
             }
+        }
+
+        // Arm suppression before producing synthetic Fn so the remote's native
+        // F5 cannot race ahead and reach the foreground application.
+        if pressed.contains(RemoteVoiceKey.hidUsage) {
+            onVoiceButtonEdge?(.down)
+        }
+        if released.contains(RemoteVoiceKey.hidUsage) {
+            onVoiceButtonEdge?(.up)
         }
 
         guard settings.customMappingEnabled else { return }
@@ -359,7 +371,8 @@ final class HIDRemoteMonitor {
             if !KeyboardInjector.send(
                 configured.action,
                 shortcut: configured.shortcut,
-                customApplication: configured.application
+                customApplication: configured.application,
+                applicationContextBundleIdentifier: profileBundleIdentifier
             ) {
                 self.releaseForRevokedPermissions()
             }
@@ -431,7 +444,8 @@ final class HIDRemoteMonitor {
         guard KeyboardInjector.send(
             configured.action,
             shortcut: configured.shortcut,
-            customApplication: configured.application
+            customApplication: configured.application,
+            applicationContextBundleIdentifier: activeProfile
         ) else {
             stop()
             updateStatus(LocalizedMessage("button_mapping.permission.accessibility_expired"))
@@ -450,6 +464,11 @@ final class HIDRemoteMonitor {
         longPressTimers.values.forEach { $0.cancel() }
         longPressTimers.removeAll()
         gestureRecognizer.reset()
+    }
+
+    private func releaseVoiceButtonIfNeeded() {
+        guard activeUsages.contains(RemoteVoiceKey.hidUsage) else { return }
+        onVoiceButtonEdge?(.up)
     }
 
     private func runtimePermissionsAreValid() -> Bool {

@@ -7,11 +7,12 @@ enum VoiceFunctionKeyTransition: Equatable {
 
 enum VoiceFunctionKeyPolicy {
     static func shouldHold(
+        remoteButtonPressed: Bool,
         bluetoothStreaming: Bool,
         bluetoothDrainPending: Bool,
         mobileStreaming: Bool
     ) -> Bool {
-        bluetoothStreaming || bluetoothDrainPending || mobileStreaming
+        remoteButtonPressed || bluetoothStreaming || bluetoothDrainPending || mobileStreaming
     }
 }
 

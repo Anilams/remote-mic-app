@@ -14,6 +14,8 @@ Confirm that your Mac is Apple Silicon and runs macOS 14 or later.
 
 The app connects only to the supported Xiaomi Bluetooth remote. It does not fuzzy-match other Xiaomi Bluetooth devices.
 
+If the UI repeatedly alternates between initializing the voice service and reconnecting, make sure only one copy of Remote Mic is running from Applications, Downloads, or a build folder. New builds reject a second instance and activate the existing one; with older builds, quit every copy and then launch only one.
+
 ## Holding the voice button produces no sound
 
 1. Open **Connection & Voice** and confirm that Bluetooth is connected.
@@ -43,6 +45,8 @@ For details, read the [Doubao Input Method Compatibility Guide](Resources/豆包
 4. Return to Button Mapping and press a physical button. Its matching button should highlight and its mapping row should be selected.
 
 When custom mapping is disabled, macOS may still handle some remote buttons as a regular Bluetooth keyboard, but Remote Mic mappings do not run.
+
+If NetEase Music is frontmost but Play/Pause, Previous, or Next controls a Bilibili tab in the browser, add a NetEase app profile and select those media actions there. New builds translate them to NetEase-local shortcuts. For other apps, record their own media shortcuts with Custom Shortcut in the corresponding app profile.
 
 ## Buttons repeat or make a system alert sound
 

@@ -237,24 +237,69 @@ check(
     "remote voice usage maps only to native F5 suppression"
 )
 
+check(
+    SingleInstancePolicy.shouldRun(
+        currentProcessIdentifier: 100,
+        runningProcessIdentifiers: [100],
+        didAcquireLock: true
+    ) &&
+        !SingleInstancePolicy.shouldRun(
+            currentProcessIdentifier: 100,
+            runningProcessIdentifiers: [100, 200],
+            didAcquireLock: true
+        ) &&
+        !SingleInstancePolicy.shouldRun(
+            currentProcessIdentifier: 100,
+            runningProcessIdentifiers: [],
+            didAcquireLock: false
+        ),
+    "single-instance policy blocks BLE/HID contention"
+)
+
+check(
+    ApplicationMediaKeyPolicy.command(
+        for: .playPause,
+        bundleIdentifier: "com.netease.163music"
+    ) == ApplicationMediaKeyCommand(keyCode: 49, flags: []) &&
+        ApplicationMediaKeyPolicy.command(
+            for: .nextTrack,
+            bundleIdentifier: "com.netease.163music"
+        ) == ApplicationMediaKeyCommand(keyCode: 124, flags: .maskCommand) &&
+        ApplicationMediaKeyPolicy.command(
+            for: .playPause,
+            bundleIdentifier: "com.apple.Safari"
+        ) == nil,
+    "NetEase profile media actions remain app-local"
+)
+
 var voiceFunctionKeyLatch = VoiceFunctionKeyLatch()
 check(
     VoiceFunctionKeyPolicy.shouldHold(
-        bluetoothStreaming: true,
+        remoteButtonPressed: true,
+        bluetoothStreaming: false,
         bluetoothDrainPending: false,
         mobileStreaming: false
     ) &&
         VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
+            bluetoothStreaming: true,
+            bluetoothDrainPending: false,
+            mobileStreaming: false
+        ) &&
+        VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: false,
             bluetoothDrainPending: true,
             mobileStreaming: false
         ) &&
         VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: false,
             bluetoothDrainPending: false,
             mobileStreaming: true
         ) &&
         !VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: false,
             bluetoothDrainPending: false,
             mobileStreaming: false

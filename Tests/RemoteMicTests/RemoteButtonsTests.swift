@@ -201,6 +201,29 @@ struct RemoteButtonsTests {
         }
     }
 
+    @Test func neteaseProfileMediaActionsStayInsideNetease() {
+        let cases: [(ButtonAction, CGKeyCode, CGEventFlags)] = [
+            (.playPause, 49, []),
+            (.previousTrack, 123, .maskCommand),
+            (.nextTrack, 124, .maskCommand),
+        ]
+
+        for (action, expectedCode, expectedFlags) in cases {
+            var postedKey: (CGKeyCode, CGEventFlags)?
+            var postedSystemKey: Int32?
+            #expect(KeyboardInjector.send(
+                action,
+                applicationContextBundleIdentifier: "com.netease.163music",
+                accessibilityTrusted: { true },
+                keyPoster: { postedKey = ($0, $1) },
+                systemKeyPoster: { postedSystemKey = $0 }
+            ))
+            #expect(postedKey?.0 == expectedCode)
+            #expect(postedKey?.1 == expectedFlags)
+            #expect(postedSystemKey == nil)
+        }
+    }
+
     @Test func phoneVoicePostsFunctionKeyDownAndUp() {
         var posted: [(CGKeyCode, Bool, CGEventFlags)] = []
         let poster: KeyboardInjector.KeyStatePoster = { code, isDown, flags in

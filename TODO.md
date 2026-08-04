@@ -54,6 +54,11 @@
   - 动作编辑器支持选择任意已安装 App，并新增 Mission Control、App Exposé、上一个/下一个桌面、Launchpad、锁屏、上一首和下一首。
   - 全局配置作为默认值；App Profile 按前台应用 Bundle Identifier 自动生效，只保存明确覆盖项并实时回退全局配置。实体遥控器与手机遥控器共用同一解析逻辑。
   - 旧版按键、快捷键、双击/长按与版本 1 JSON 导入导出保持兼容；已通过 94 项 Swift Testing、35 项 Self Test、Release App 构建、临时目录去除 iCloud 元数据后的结构/深度签名验证，以及 App Profile 页面和应用选择器运行态验收。
+- [ ] 修复多实例蓝牙争抢、网易云 Profile 媒体误路由和实体语音键启动延迟
+  - 禁止同一用户同时运行两个 Remote Mic 进程，避免多个构建争抢 RC003、重复执行按键并导致 ATVV 初始化循环。
+  - 网易云 Profile 中的播放/暂停、上一首和下一首应发送应用内快捷键，不再使用可能被 B 站、浏览器等占用的系统全局媒体键。
+  - 实体遥控器原始语音键按下时立即发送软件 Fn；ATVV 音频开始后接管保持状态，松开并排空尾音后再释放。
+  - 已通过 97 项 Swift Testing、37 项 Self Test、Debug/Release 构建、临时目录 App 结构与深度签名验证，并在旧安装版运行时确认新构建会记录 `APP DUPLICATE` 后自行退出；仍需安装新构建后用 RC003、网易云和豆包完成真机验收再勾选。
 - [ ] 完成 Capslox 等改键工具与实体遥控器语音键的真机共存验收
   - 代码已移除 RC003 的 `UserKeyMapping` 写入与恢复，实体遥控器和手机统一使用软件 Fn；语音键松开后最多排空 0.75 秒音频再释放，蓝牙断线和 App 退出会兜底释放。
   - HID 监听现在独立于普通自定义按键开关运行：只在收到 RC003 usage `0x3E` 后短时抑制对应 F5 Down/Up，不会全局吞掉 Mac 键盘 F5，也不会修改 Capslox、Karabiner-Elements 或其他软件的映射。

@@ -5,21 +5,31 @@ import Testing
 struct VoiceFunctionKeyLatchTests {
     @Test func holdsThroughBluetoothDrainAndAcrossVoiceSources() {
         #expect(VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: true,
+            bluetoothStreaming: false,
+            bluetoothDrainPending: false,
+            mobileStreaming: false
+        ))
+        #expect(VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: true,
             bluetoothDrainPending: false,
             mobileStreaming: false
         ))
         #expect(VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: false,
             bluetoothDrainPending: true,
             mobileStreaming: false
         ))
         #expect(VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: false,
             bluetoothDrainPending: false,
             mobileStreaming: true
         ))
         #expect(!VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: false,
             bluetoothStreaming: false,
             bluetoothDrainPending: false,
             mobileStreaming: false

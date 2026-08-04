@@ -115,6 +115,7 @@ enum KeyboardInjector {
         _ action: ButtonAction,
         shortcut: CustomKeyboardShortcut? = nil,
         customApplication: CustomApplicationTarget? = nil,
+        applicationContextBundleIdentifier: String? = nil,
         applicationURL: (String) -> URL? = {
             if $0 == PresetApplication.remoteMic.bundleIdentifier {
                 return Bundle.main.bundleURL
@@ -170,6 +171,18 @@ enum KeyboardInjector {
             return true
         }
         guard accessibilityTrusted() else { return false }
+
+        if let command = ApplicationMediaKeyPolicy.command(
+            for: action,
+            bundleIdentifier: applicationContextBundleIdentifier
+        ) {
+            keyPoster(command.keyCode, command.flags)
+            AppLogger.shared.write(
+                "MEDIA ACTION app_local action=\(action.rawValue) " +
+                    "bundle=\(applicationContextBundleIdentifier ?? "unknown")"
+            )
+            return true
+        }
 
         switch action {
         case .disabled:

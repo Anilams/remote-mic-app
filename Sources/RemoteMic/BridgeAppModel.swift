@@ -36,6 +36,7 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
     private var bluetoothVoiceReleasePending = false
     private var voiceSessionStartedAt: Date?
     private var bluetoothVoiceActive = false
+    private var remoteVoiceButtonPressed = false
     private var activeMobileVoiceSource: MobileVoiceSource?
     private var phoneApprovalAlert: NSAlert?
     private var webApprovalAlert: NSAlert?
@@ -52,6 +53,9 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         }
         monitor.onButtonPressed = { [weak self] _ in
             self?.settings.recordButtonPress()
+        }
+        monitor.onVoiceButtonEdge = { [weak self] edge in
+            self?.handleRemoteVoiceButton(edge)
         }
         return monitor
     }()
@@ -192,6 +196,7 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         bluetoothVoiceGeneration &+= 1
         bluetoothVoiceActive = false
         bluetoothVoiceReleasePending = false
+        remoteVoiceButtonPressed = false
         activeMobileVoiceSource = nil
         releaseVoiceFunctionKey(reason: "app_stop")
         hidMonitor.stop()
@@ -620,7 +625,8 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         }()
         if case .ready = state {
             refreshVoiceFunctionKeyReadiness()
-        } else if bluetoothVoiceActive || bluetoothVoiceReleasePending {
+        } else if bluetoothVoiceActive || bluetoothVoiceReleasePending || remoteVoiceButtonPressed {
+            remoteVoiceButtonPressed = false
             stopBluetoothVoiceImmediately(reason: "bluetooth_not_ready")
         }
     }
@@ -756,7 +762,8 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         guard KeyboardInjector.send(
             configured.action,
             shortcut: configured.shortcut,
-            customApplication: configured.application
+            customApplication: configured.application,
+            applicationContextBundleIdentifier: profileBundleIdentifier
         ) else {
             return false
         }
@@ -828,9 +835,25 @@ final class BridgeAppModel: ObservableObject, XiaomiBluetoothBridgeDelegate {
         endVoiceSessionIfNeeded()
     }
 
+    private func handleRemoteVoiceButton(_ edge: RemoteEventEdge) {
+        switch edge {
+        case .down:
+            guard !remoteVoiceButtonPressed else { return }
+            remoteVoiceButtonPressed = true
+            AppLogger.shared.write("VOICE HID DOWN immediate_fn=true")
+            _ = updateVoiceFunctionKeyState(reason: "hid_voice_down")
+        case .up:
+            guard remoteVoiceButtonPressed else { return }
+            remoteVoiceButtonPressed = false
+            AppLogger.shared.write("VOICE HID UP stream_active=\(bluetoothVoiceActive)")
+            _ = updateVoiceFunctionKeyState(reason: "hid_voice_up")
+        }
+    }
+
     @discardableResult
     private func updateVoiceFunctionKeyState(reason: String) -> Bool {
         let shouldHold = VoiceFunctionKeyPolicy.shouldHold(
+            remoteButtonPressed: remoteVoiceButtonPressed,
             bluetoothStreaming: bluetoothVoiceActive,
             bluetoothDrainPending: bluetoothVoiceReleasePending,
             mobileStreaming: activeMobileVoiceSource != nil

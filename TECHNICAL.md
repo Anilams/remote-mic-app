@@ -28,7 +28,9 @@
 | `HIDRemoteMonitor.swift` | RC003 原始 HID 报告、独占/兼容模式、按键重复和活动状态 |
 | `KeyboardEventSuppressor.swift` | 兼容模式下对同一遥控器原生系统事件的短时抑制 |
 | `KeyboardInjector.swift` | 键盘、系统、媒体键和任意应用启动动作 |
+| `ApplicationMediaKeyPolicy.swift` | 把已验证应用的媒体动作转换为应用内快捷键 |
 | `VoiceFunctionKeyLatch.swift` | 对实体遥控器与手机语音的软件 Fn 按下/释放进行幂等锁存 |
+| `AppSingleInstanceGuard.swift` | 通过运行进程检查和文件锁阻止多实例争抢蓝牙/HID |
 | `AppSettings.swift` | 音频设备、增益、HID 开关、全局/App 按键映射和外设标识持久化 |
 
 ## 国际化
@@ -106,7 +108,11 @@ ATVV 通道为：
 
 RC003 的语音键以键盘 F5（usage page `0x07`、usage `0x3E`）出现。应用不写入 macOS `UserKeyMapping`，因此不会覆盖 Capslox、Karabiner-Elements 或其他改键软件的配置，也不会被它们覆盖。
 
-收到该遥控器的原始 HID 报告后，兼容模式只在短时窗口内抑制相应的系统 F5 Down/Up；Mac 键盘自己的 F5 不受影响。蓝牙语音流开始时通过 `KeyboardInjector` 发送软件 Fn Down，松开后先排空已排队音频（最多 0.75 秒）再发送 Fn Up。`VoiceFunctionKeyLatch` 保证重复回调不会产生重复事件；蓝牙断线和应用退出会立即执行兜底释放。
+收到该遥控器的原始 HID 报告后，兼容模式先在短时窗口内抑制相应的系统 F5 Down/Up，再立即通过 `KeyboardInjector` 发送软件 Fn Down，不等待 ATVV 音频流握手；Mac 键盘自己的 F5 不受影响。ATVV 音频流开始后会接管 Fn 保持状态，松开后先排空已排队音频（最多 0.75 秒）再发送 Fn Up。`VoiceFunctionKeyLatch` 保证 HID 与蓝牙重复回调不会产生重复事件；蓝牙断线和应用退出会立即执行兜底释放。
+
+应用启动时先检查相同 Bundle Identifier 的运行进程，再获取同一用户专属的非阻塞文件锁。旧版本实例仍可被运行进程检查识别；两个新版本同时启动时由文件锁消除竞态。重复实例只激活现有实例并自行退出，不会启动蓝牙、HID 或音频子系统。
+
+系统媒体键属于 macOS 全局 Now Playing 路由，并不等同于“发给当前前台 App”。因此网易云音乐 Profile 的播放/暂停、上一首和下一首分别转换为空格、Command-左方向和 Command-右方向；没有匹配应用策略时仍保持原有系统媒体键语义，其他软件可在自己的 Profile 中录入自定义快捷键。
 
 ## 菜单栏与窗口
 
@@ -135,7 +141,7 @@ xcrun swift test
 ./scripts/verify-app.sh
 ```
 
-`scripts/test.sh` 运行 35 项协议/策略自检并编译完整应用。当前 Swift Testing 测试为 94 项，覆盖 ATVV、蓝牙生命周期、音频设备策略、全局/App 按键映射、任意应用与系统/媒体动作、配置迁移、权限、语言选择持久化与即时 Locale 更新、Fn 映射和测试音。
+`scripts/test.sh` 运行 37 项协议/策略自检并编译完整应用。当前 Swift Testing 测试为 97 项，覆盖 ATVV、蓝牙生命周期、单实例保护、音频设备策略、全局/App 按键映射、任意应用与应用内/系统媒体动作、配置迁移、权限、语言选择持久化与即时 Locale 更新、Fn 映射和测试音。
 
 构建并启动应用：
 

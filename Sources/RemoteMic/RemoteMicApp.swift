@@ -8,11 +8,12 @@ import SwiftUI
 enum RemoteMicApp {
     @MainActor
     static func main() {
+        guard let instanceGuard = AppSingleInstanceGuard.acquire() else { return }
         let application = NSApplication.shared
         let delegate = RemoteMicAppDelegate()
         application.delegate = delegate
         application.setActivationPolicy(delegate.activationPolicy)
-        withExtendedLifetime(delegate) {
+        withExtendedLifetime((delegate, instanceGuard)) {
             application.run()
         }
     }

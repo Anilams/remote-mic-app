@@ -37,7 +37,9 @@ The bundle contains en.lproj and zh-Hans.lproj with Localizable.strings, InfoPli
 | HIDRemoteMonitor.swift | raw RC003 HID reports, exclusive/compatibility mode, repeat behavior, and active buttons |
 | KeyboardEventSuppressor.swift | short suppression of duplicate native events in compatibility mode |
 | KeyboardInjector.swift | keyboard, system, media-key, and arbitrary-app actions |
+| ApplicationMediaKeyPolicy.swift | translation of verified media actions into app-local shortcuts |
 | VoiceFunctionKeyLatch.swift | idempotent software Fn press/release state for remote and phone voice sessions |
+| AppSingleInstanceGuard.swift | running-process and file-lock protection against Bluetooth/HID contention |
 | AppSettings.swift | persistent audio, language, HID, global/per-app mapping, and peripheral settings |
 
 ## Bluetooth and ATVV
@@ -105,7 +107,11 @@ Direction, Back, and volume buttons can hold-repeat. Normal physical button acti
 
 The RC003 voice button appears as keyboard F5 on usage page 0x07, usage 0x3E. The app does not write macOS `UserKeyMapping`, so it neither overwrites nor can be overwritten by Capslox, Karabiner-Elements, or other key-remapping software.
 
-After a raw HID report from this remote, compatibility mode suppresses only the matching system F5 Down/Up in a short window; the Mac keyboard's own F5 remains unaffected. Bluetooth voice start posts software Fn Down through KeyboardInjector. Release drains queued audio for up to 0.75 seconds before posting Fn Up. VoiceFunctionKeyLatch makes repeated callbacks idempotent, while Bluetooth disconnect and app termination force a final release.
+After a raw HID report from this remote, compatibility mode first suppresses the matching system F5 Down/Up in a short window and then immediately posts software Fn Down through KeyboardInjector without waiting for the ATVV audio handshake. The Mac keyboard's own F5 remains unaffected. Once the ATVV stream starts, it owns the hold state. Release drains queued audio for up to 0.75 seconds before posting Fn Up. VoiceFunctionKeyLatch makes HID and Bluetooth callbacks idempotent, while Bluetooth disconnect and app termination force a final release.
+
+At launch, the app checks for a running process with the same bundle identifier and then acquires a nonblocking per-user file lock. The running-process check catches older builds that predate the lock, while the lock closes the simultaneous-launch race between new builds. A duplicate activates the existing instance and exits before starting Bluetooth, HID, or audio.
+
+macOS system media keys use the global Now Playing route and are not equivalent to targeting the foreground app. In a NetEase Music profile, Play/Pause, Previous, and Next therefore become Space, Command-Left, and Command-Right. Other profiles retain the existing system-media semantics unless the user records an app-specific Custom Shortcut.
 
 ## Menu bar and window
 
@@ -132,7 +138,7 @@ Development verification:
     ./scripts/build-app.sh
     ./scripts/verify-app.sh
 
-scripts/test.sh runs 35 protocol and policy self-tests and compiles the full app. The current Swift Testing suite contains 94 tests covering ATVV, Bluetooth lifecycle, audio-device policy, global/per-app mappings, arbitrary-app and system/media actions, configuration migration, permissions, language-selection persistence and immediate locale updates, Fn mapping, and test tone behavior.
+scripts/test.sh runs 37 protocol and policy self-tests and compiles the full app. The current Swift Testing suite contains 97 tests covering ATVV, Bluetooth lifecycle, single-instance protection, audio-device policy, global/per-app mappings, arbitrary-app and app-local/system media actions, configuration migration, permissions, language-selection persistence and immediate locale updates, Fn mapping, and test tone behavior.
 
 Build and launch:
 

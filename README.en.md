@@ -70,6 +70,8 @@ Each ordinary button supports a single-click action and optional double-click an
 
 The Global profile applies everywhere. Use **Add App Profile…** to select Warp or any other app and override only the buttons that should behave differently there; every unmodified button falls back to Global. The active profile follows the frontmost app's bundle identifier automatically.
 
+In a NetEase Music app profile, Play/Pause, Previous, and Next are translated into NetEase-local shortcuts so macOS does not route global media keys to a Bilibili tab or another media session. For other apps with their own media shortcuts, use Custom Shortcut in that app's profile.
+
 - Without double-click or long-press configuration, single-click keeps its immediate response and hold-to-repeat behavior.
 - A double-click waits about 0.3 seconds so the app can distinguish a single click.
 - A long press triggers after about 0.55 seconds and suppresses the single-click action.
